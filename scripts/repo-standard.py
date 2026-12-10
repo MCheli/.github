@@ -11,6 +11,11 @@ What it manages, per repo (see standard.json):
   B) security: Dependabot alerts + security updates; for public repos also secret
      scanning + push protection and CodeQL default setup (where a language is supported)
   C) the branch ruleset named "main-standard" on the default branch
+  D) the security caller workflow (.github/workflows/security.yml calling MCheli/.github's
+     reusable one) is on the default branch; once it is, its checks are required
+     (in main-standard, or for RigReady added to its own protect-default-branch ruleset)
+  E) Copilot code review only in the repos standard.json allows (RigReady): a
+     copilot_code_review rule in any other repo's rulesets is removed (just that rule)
 
 Rulesets: the only rulesets it ever deletes are the old ones named in
 "replaces_rulesets" (protect-default-branch), and only after main-standard exists and
@@ -19,6 +24,7 @@ untouched. Anything the API refuses for plan reasons (private repos without GitH
 is reported as BLOCKED and does not count as drift.
 """
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -88,7 +94,11 @@ class Report:
 
 # ---------- desired ruleset ----------
 
-def desired_ruleset(std, cfg):
+def wants_security_workflow(cfg):
+    return cfg.get("security_workflow", True) and cfg["profile"] in ("standard", "settings-only")
+
+
+def desired_ruleset(std, cfg, has_caller=False):
     rules = [{"type": "deletion"}, {"type": "non_fast_forward"}]
     if cfg["profile"] == "standard":
         rules.append({"type": "pull_request", "parameters": {
@@ -100,7 +110,11 @@ def desired_ruleset(std, cfg):
             "allowed_merge_methods": ["squash"],
         }})
         rules.append({"type": "required_signatures"})
-        checks = cfg.get("required_checks") or []
+        checks = list(cfg.get("required_checks") or [])
+        # The security checks are required only once the caller workflow is on the default
+        # branch (a required check that never runs would block every PR).
+        if has_caller and wants_security_workflow(cfg):
+            checks += [c for c in std["security_workflow"]["required_checks"] if c not in checks]
         if checks:
             rules.append({"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": False,
@@ -239,12 +253,96 @@ def _has_supported_language(o, repo):
         return False
 
 
-def do_ruleset(std, repo, cfg, rep, apply):
+def has_security_caller(std, repo, cfg, meta, rep):
+    """True when the security caller workflow is on the default branch and calls the shared one."""
+    if not wants_security_workflow(cfg):
+        return False
+    sw = std["security_workflow"]
+    path = cfg.get("security_workflow_path", sw["path"])
+    uses = cfg.get("security_workflow_uses", sw["uses"])
+    try:
+        f = gh("GET", f"repos/{std['owner']}/{repo}/contents/{path}?ref={meta.get('default_branch', 'main')}")
+        text = base64.b64decode(f.get("content", "")).decode("utf-8", "replace")
+    except ApiError as e:
+        if e.status != 404:
+            raise
+        text = None
+    if text is None:
+        rep.drift.append(f"security caller {path} missing (add it by PR from MCheli/.github {sw['template']}; "
+                         "its checks get required once it is on main)")
+        return False
+    if f"uses: {uses}" not in text:
+        rep.drift.append(f"security caller {path} does not call {uses}")
+        return False
+    return True
+
+
+def do_security_checks_foreign(std, repo, cfg, rep, apply, has_caller):
+    """settings-only repos (RigReady): add the security checks to the named ruleset's
+    required_status_checks rule. Only adds contexts; never removes or changes anything else."""
+    name = cfg.get("security_checks_ruleset")
+    if not name or not has_caller:
+        return
+    o = std["owner"]
+    rs = [r for r in gh("GET", f"repos/{o}/{repo}/rulesets?includes_parents=false") or [] if r["name"] == name]
+    if not rs:
+        rep.drift.append(f"ruleset {name} (for the security checks) not found")
+        return
+    full = gh("GET", f"repos/{o}/{repo}/rulesets/{rs[0]['id']}")
+    rsc = next((r for r in full["rules"] if r["type"] == "required_status_checks"), None)
+    if rsc is None:
+        rep.drift.append(f"ruleset {name} has no required_status_checks rule to add the security checks to")
+        return
+    have = {c["context"] for c in rsc["parameters"]["required_status_checks"]}
+    missing = [c for c in std["security_workflow"]["required_checks"] if c not in have]
+    if not missing:
+        rep.info.append(f"security checks required in {name}")
+        return
+    if not apply:
+        rep.drift.append(f"ruleset {name}: security checks not required: {', '.join(missing)}")
+        return
+    rsc["parameters"]["required_status_checks"] += [
+        {"context": c, "integration_id": std["github_actions_integration_id"]} for c in missing]
+    gh("PUT", f"repos/{o}/{repo}/rulesets/{full['id']}", ruleset_body(full))
+    rep.fixed.append(f"ruleset {name}: required {', '.join(missing)}")
+
+
+def ruleset_body(full):
+    """A ruleset as GitHub returned it, reduced to the fields PUT accepts."""
+    return {k: full[k] for k in ("name", "target", "enforcement", "conditions", "bypass_actors", "rules") if k in full}
+
+
+def do_copilot(std, repo, cfg, rep, apply):
+    """Copilot code review only where standard.json allows it (credits)."""
+    o = std["owner"]
+    allowed = repo in std["copilot_code_review"]["allowed_repos"]
+    found = []
+    for r in gh("GET", f"repos/{o}/{repo}/rulesets?includes_parents=false") or []:
+        full = gh("GET", f"repos/{o}/{repo}/rulesets/{r['id']}")
+        if any(x["type"] == "copilot_code_review" for x in full.get("rules", [])):
+            found.append(full)
+    if allowed:
+        if found:
+            rep.info.append("copilot review on (" + ",".join(f["name"] for f in found) + ")")
+        else:
+            rep.drift.append("copilot review expected but no ruleset has copilot_code_review (add it in RigReady's own ruleset)")
+        return
+    for full in found:
+        if not apply:
+            rep.drift.append(f"copilot review on in ruleset {full['name']}#{full['id']}")
+            continue
+        body = ruleset_body(full)
+        body["rules"] = [x for x in body["rules"] if x["type"] != "copilot_code_review"]
+        gh("PUT", f"repos/{o}/{repo}/rulesets/{full['id']}", body)
+        rep.fixed.append(f"copilot review removed from ruleset {full['name']}#{full['id']}")
+
+
+def do_ruleset(std, repo, cfg, rep, apply, has_caller=False):
     o = std["owner"]
     if cfg["profile"] == "settings-only":
         rep.info.append("rulesets left as they are (settings-only)")
         return
-    want = desired_ruleset(std, cfg)
+    want = desired_ruleset(std, cfg, has_caller)
     existing = gh("GET", f"repos/{o}/{repo}/rulesets?includes_parents=false") or []
     mine = [r for r in existing if r["name"] == std["ruleset_name"]]
     old = [r for r in existing if r["name"] in std["replaces_rulesets"]]
@@ -308,10 +406,18 @@ def run(std, repo, cfg, apply):
             step(std, repo, meta, rep, apply)
         except ApiError as e:
             (rep.blocked if plan_refusal(e) else rep.drift).append(f"{step.__name__[3:]}: {e}")
+    has_caller = False
     try:
-        do_ruleset(std, repo, cfg, rep, apply)
+        has_caller = has_security_caller(std, repo, cfg, meta, rep)
     except ApiError as e:
-        (rep.blocked if plan_refusal(e) else rep.drift).append(f"ruleset: {e}")
+        rep.drift.append(f"security caller: {e}")
+    for step in (lambda: do_ruleset(std, repo, cfg, rep, apply, has_caller),
+                 lambda: do_security_checks_foreign(std, repo, cfg, rep, apply, has_caller),
+                 lambda: do_copilot(std, repo, cfg, rep, apply)):
+        try:
+            step()
+        except ApiError as e:
+            (rep.blocked if plan_refusal(e) else rep.drift).append(f"ruleset: {e}")
     return rep
 
 
