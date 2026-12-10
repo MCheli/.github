@@ -57,3 +57,6 @@ added or renamed), merge it, then run `apply`. A new repo can start from
 [MCheli/repo-template](https://github.com/MCheli/repo-template).
 
 `PULL_REQUEST_TEMPLATE.md` here is the default PR template for public repos without their own.
+
+This repo follows the standard too: on 2026-12-10 a direct push to its `main` was refused and
+the same change merged through a pull request (the gate's smoke test).
