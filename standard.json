@@ -28,7 +28,7 @@
   "github_actions_integration_id": 15368,
   "repos": {
     ".github": {"profile": "standard", "required_checks": []},
-    "repo-template": {"profile": "standard", "required_checks": []},
+    "repo-template": {"profile": "standard", "required_checks": ["test"]},
     "83rr-control": {"profile": "standard", "required_checks": ["actions", "actions-docker", "backend", "docker", "frontend"]},
     "83rr-poweredge": {"profile": "standard", "required_checks": []},
     "ambient-display": {"profile": "standard", "required_checks": []},
