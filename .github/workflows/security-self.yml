@@ -1,0 +1,25 @@
+# This repo's own security scans. It calls the reusable workflow from the same commit
+# (./ path + standard-ref = this commit), so a PR here tests its own changes to it.
+name: security-self
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 5 * * 6"   # Saturdays 05:11 UTC, before the weekly security sweep
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+    with:
+      full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      standard-ref: ${{ github.event.pull_request.head.sha || github.sha }}

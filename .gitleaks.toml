@@ -1,0 +1,142 @@
+# Shared gitleaks config for every MCheli repo (used by .github/workflows/security.yml).
+#
+# It keeps all of gitleaks' default rules (known key formats: AWS, GitHub, Stripe, Slack, ...)
+# and adds rules for plain, unverifiable credentials that no key-format rule can see:
+# htpasswd / bcrypt / apr1 hashes, user:password in URLs, basic-auth headers and curl -u,
+# and password / secret / token assignments with a real-looking literal value.
+#
+# False positives: add `gitleaks:allow` in a comment on the line, or put the finding's
+# fingerprint in the repo's .gitleaksignore with a comment saying why (README.md).
+
+title = "MCheli shared gitleaks config"
+
+[extend]
+useDefault = true
+
+# Lockfiles, minified bundles and images: hashes and base64 blobs, never credentials.
+[[allowlists]]
+description = "generated files"
+paths = [
+  '''(?:^|/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|Pipfile\.lock|go\.sum|Cargo\.lock|composer\.lock|Gemfile\.lock)$''',
+  '''\.min\.(?:js|css)(?:\.map)?$''',
+  '''\.(?:svg|png|jpe?g|gif|ico|webp|woff2?|ttf|eot|pdf)$''',
+]
+
+# ---------------------------------------------------------------------------
+# Password hashes (an htpasswd line is a crackable password, not a key format)
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "htpasswd-line"
+description = "htpasswd entry (user:hash with bcrypt, apr1, SHA or crypt)"
+regex = '''(?m)^[A-Za-z0-9._@-]{1,64}:(\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{53}|\$apr1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22}|\{SHA\}[A-Za-z0-9+/]{27}=|\$[56]\$[^$\s:]{1,16}\$[./A-Za-z0-9]{43,86})\s*$'''
+secretGroup = 1
+keywords = ["$2a$", "$2b$", "$2y$", "$2x$", "$apr1$", "{sha}", "$5$", "$6$"]
+
+[[rules]]
+id = "bcrypt-hash"
+description = "bcrypt password hash"
+regex = '''(\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{53})'''
+secretGroup = 1
+keywords = ["$2a$", "$2b$", "$2y$", "$2x$"]
+
+[[rules]]
+id = "apr1-hash"
+description = "Apache apr1 (MD5) password hash"
+regex = '''(\$apr1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22})'''
+secretGroup = 1
+keywords = ["$apr1$"]
+
+# ---------------------------------------------------------------------------
+# Basic auth
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "url-credentials"
+description = "user:password in a URL"
+regex = '''[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:@/'"<>]{1,64}:([^\s:@/'"<>]{4,128})@[A-Za-z0-9.-]+'''
+secretGroup = 1
+keywords = ["://"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''^\$''',                     # $VAR, ${VAR}, $(cmd)
+  '''^%[sv\(]''',                # format strings
+  '''^\{''',                     # {password}, {{ template }}
+  '''^<.*>$''',
+  '''^\*+$''',
+  '''^[xX.]+$''',
+  '''(?i)^(?:pass(?:word)?|passwd|pwd|secret|token|pat|changeme|change_me|example|sample|dummy|placeholder|redacted|hidden|mask(?:ed)?|test|testing|demo|guest|anonymous|user(?:name)?|foo|bar|baz|x-oauth-basic|x-access-token)$''',
+]
+
+[[rules]]
+id = "basic-auth-header"
+description = "HTTP Authorization: Basic header with a literal value"
+regex = '''(?i)authorization['"]?\s*[:=,]\s*['"]?basic\s+([A-Za-z0-9+/]{8,}={0,2})'''
+secretGroup = 1
+keywords = ["basic"]
+
+[[rules]]
+id = "curl-user-password"
+description = "curl -u / --user with a literal password"
+regex = '''(?:^|\s)(?:-u|--user)[\s=]+['"]?[^\s:'"$]{1,64}:([^\s'"$]{4,128})'''
+secretGroup = 1
+keywords = ["-u ", "--user"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''^\{''',
+  '''^<.*>$''',
+  '''(?i)^(?:pass(?:word)?|passwd|secret|token|changeme|example|placeholder|redacted|x-oauth-basic)$''',
+]
+
+# ---------------------------------------------------------------------------
+# password / secret / token assignments with a literal value
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "quoted-credential-assignment"
+description = "password/secret/token assigned a quoted literal"
+regex = '''(?i)[\w.-]{0,40}(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|auth[_-]?key|client[_-]?secret|credentials?)[\w.-]{0,20}['"]?\s*(?::=|==?|:|=>|\|\|=)\s*(?:[rbuf]{0,2})(['"])([^'"\s]{6,200})(?:['"])'''
+secretGroup = 2
+keywords = ["pass", "pwd", "secret", "token", "key", "credential"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''^\$''', '''^%''', '''^\{''', '''\{\{''', '''\$\{''', '''^<.*>$''', '''^\*+$''', '''^[xX#.-]+$''',
+  # placeholders and words that are not secrets
+  '''(?i)(?:change[_-]?me|replace[_-]?me|example|sample|dummy|placeholder|redacted|your[_-]|my[_-]?secret|not[_-]?a[_-]?real|fake|xxxx|todo|fixme)''',
+  '''(?i)^(?:password|passwd|secret|token|none|null|nil|true|false|undefined|string|bearer|basic|required|optional|hidden|masked|default|empty|unset|not[_-]?set|test|testing|admin|root|guest|user)$''',
+  # identifiers, env var names, paths, URLs, dotted keys and code, not values
+  '''^[A-Z][A-Z0-9_]+$''',                        # ENV_VAR_NAME
+  '''^[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+$''',       # snake/dotted names: auth.token, x_api_key
+  '''^[a-z]+(?:[A-Z][a-z0-9]+)+$''',              # camelCase names: accessToken
+  '''^(?:/|\./|~/|[A-Za-z]:\\|https?://|file:)''', # paths and URLs
+  '''^[\w.-]+\.(?:txt|json|ya?ml|toml|pem|key|crt|env|ini|cfg|conf|html?|md|py|js|ts|sh)$''',  # file names
+  '''[()\[\]]''',                                  # code
+  '''^[a-z]+$''',                                  # a single lower-case word
+]
+[[rules.allowlists]]
+description = "secret manager references, env lookups and CI expressions"
+regexTarget = "line"
+regexes = [
+  '''(?i)os\.environ|getenv|process\.env|secrets\.|env\.|vault|agent-op|op://|keyring|from_env|valueFrom|secretKeyRef''',
+]
+
+[[rules]]
+id = "env-credential-assignment"
+description = "PASSWORD/SECRET/TOKEN=literal in env files, shell and Dockerfiles"
+regex = '''(?m)^\s*(?:export\s+|ENV\s+|ARG\s+|-\s+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CREDENTIALS?)[A-Z0-9_]{0,20}\s*[=:]\s*([^\s'"$#{}<>`][^\s'"#`]{5,200})\s*$'''
+secretGroup = 1
+keywords = ["password", "passwd", "passphrase", "secret", "token", "key", "credential"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''^\$''', '''\$\{''', '''\{\{''', '''^\*+$''', '''^[xX#.-]+$''',
+  '''(?i)(?:change[_-]?me|replace[_-]?me|example|sample|dummy|placeholder|redacted|your[_-]|not[_-]?a[_-]?real|fake|xxxx|todo|fixme)''',
+  '''(?i)^(?:password|passwd|secret|token|none|null|nil|true|false|undefined|string|required|optional|hidden|masked|default|empty|unset|not[_-]?set|test|testing)$''',
+  '''^[A-Z][A-Z0-9_]+$''',
+  '''^(?:/|\./|~/|https?://|file:)''',
+  '''^[\w.-]+\.(?:txt|json|ya?ml|toml|pem|key|crt|env|ini|cfg|conf)$''',
+  '''^\d{1,6}$''',                                  # timeouts, lengths, ports
+]
