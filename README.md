@@ -23,6 +23,9 @@ one of the repo's languages). Private repos skip those (not available on the pla
 - bypass: repository admins, in pull requests only (an override button on a PR; direct pushes
   to the default branch are refused for everyone)
 
+**CI images** — images push only from `main`, except deliberate releases from `v*` git tags
+(`tasks`, `cookbook`, `knowledge`) and `server-site`'s `:preview` tag from branch `polish`.
+
 **Profiles** (per repo in `standard.json`):
 
 | profile | what it gets |
