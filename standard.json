@@ -1,0 +1,61 @@
+{
+  "owner": "MCheli",
+  "approved": "2026-12-10 (Mark: \"Apply all six\")",
+  "ruleset_name": "main-standard",
+  "replaces_rulesets": ["protect-default-branch"],
+  "settings": {
+    "allow_squash_merge": true,
+    "allow_merge_commit": false,
+    "allow_rebase_merge": false,
+    "allow_auto_merge": true,
+    "delete_branch_on_merge": true,
+    "has_wiki": false
+  },
+  "security": {
+    "dependabot_alerts": true,
+    "dependabot_security_updates": true,
+    "public_only": {
+      "secret_scanning": true,
+      "secret_scanning_push_protection": true,
+      "code_scanning_default_setup": true
+    }
+  },
+  "profiles": {
+    "standard": "settings + security + ruleset main-standard: deletion, non_fast_forward, pull_request (squash only, 0 approvals), required_signatures, required_status_checks when the repo lists any; admin bypass on PRs only",
+    "exempt-autocommit": "settings + security + ruleset main-standard with only deletion + non_fast_forward (a server cron pushes unsigned auto-commits straight to main)",
+    "settings-only": "settings + security only; the repo keeps its own (stricter) rulesets, which this script never touches"
+  },
+  "github_actions_integration_id": 15368,
+  "repos": {
+    ".github": {"profile": "standard", "required_checks": []},
+    "repo-template": {"profile": "standard", "required_checks": []},
+    "83rr-control": {"profile": "standard", "required_checks": ["actions", "actions-docker", "backend", "docker", "frontend"]},
+    "83rr-poweredge": {"profile": "standard", "required_checks": []},
+    "ambient-display": {"profile": "standard", "required_checks": []},
+    "chore-tracker": {"profile": "standard", "required_checks": []},
+    "cookbook": {"profile": "standard", "required_checks": ["backend", "docker", "frontend"]},
+    "daily-report": {"profile": "standard", "required_checks": ["build"]},
+    "dotfiles": {"profile": "standard", "required_checks": []},
+    "energy-monitor": {"profile": "standard", "required_checks": ["test", "build-image"]},
+    "homelab-k8s": {"profile": "standard", "required_checks": []},
+    "house-transcriber": {"profile": "standard", "required_checks": ["build"]},
+    "imessage-mcp": {"profile": "standard", "required_checks": ["test", "docker"]},
+    "knowledge": {"profile": "standard", "required_checks": ["backend", "docker", "frontend", "phone"]},
+    "lidar-grade-explorer": {"profile": "standard", "required_checks": []},
+    "mac-mini-collector": {"profile": "standard", "required_checks": []},
+    "mcp-oauth": {"profile": "standard", "required_checks": ["test (3.11)", "test (3.12)", "test (3.13)"]},
+    "notes": {"profile": "exempt-autocommit", "required_checks": [], "note": "ai-context-autocommit on the server pushes unsigned commits to main every 15 minutes"},
+    "PersonalWebsite": {"profile": "standard", "required_checks": ["test", "tour", "build-frontend", "build-api"]},
+    "RigReady": {"profile": "settings-only", "required_checks": [], "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks)"},
+    "server-site": {"profile": "standard", "required_checks": ["site", "docker"]},
+    "session-dispatch": {"profile": "standard", "required_checks": ["test", "docker"]},
+    "tallied": {"profile": "standard", "required_checks": ["Test", "Migrate an empty database", "Build & Push Docker Image"]},
+    "tasks": {"profile": "standard", "required_checks": ["backend", "frontend", "docker"]}
+  },
+  "legacy_untouched": [
+    "Alexa-ModelChanger", "andrewchristina2018.com", "codestar-express-splunking", "CommunityServerManager",
+    "ExampleCORS", "motoole.me", "PersonalWebsite-api", "RestTest", "seven", "seven-certificates",
+    "VuforiaSampleIOS", "presentation-mode-looker", "personal-jupyter"
+  ],
+  "required_check_rule": "Only Actions jobs that run (not skipped) on every pull request into main: no paths filters, no event conditions. Jobs skipped on PRs (release, preview, catalog-drift) and CodeQL default-setup checks are never required."
+}
