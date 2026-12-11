@@ -2,7 +2,7 @@
 """Flag direct dependencies whose declared range excludes the latest major release.
 
     check-majors.py report [--root DIR]
-    check-majors.py pr --base <ref> [--root DIR]
+    check-majors.py pr --base <ref> [--root DIR] [--warn-only]
 
 Scans every package.json (dependencies, devDependencies, optionalDependencies; never inside
 node_modules) and pyproject.toml ([project].dependencies, [project.optional-dependencies],
@@ -16,6 +16,10 @@ pr      compares with the base commit (git show <base>:<file>) and exits 1 only 
         the PR ADDS (or one in a manifest the PR adds) is behind a major. A changed range on an
         existing dependency is reported, never failed (Dependabot bumps inside an old major and
         security fixes are never blocked).
+--warn-only  (pr mode) the same findings become GitHub ::warning annotations and the job summary
+        says so, but it always exits 0. The shared security workflow runs it this way: the check
+        is report-only (Mark: no more failing checks; the fix is looking versions up at the
+        source when writing them).
 
 Never fails on a registry or network error, a range it can't parse or a manifest it can't read:
 those are reported as warnings/skipped. `.majors-allow` at the repo root exempts packages:
@@ -563,7 +567,7 @@ def _cell(s):
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def render(rows, notes, failed, mode, base):
+def render(rows, notes, failed, mode, base, warn_only=False):
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     log, md = [], []
     shown = [r for r in rows if r["status"] in ("FAIL", "behind", "allowed")]
@@ -581,13 +585,15 @@ def render(rows, notes, failed, mode, base):
         md += ["| status | package | declared | latest | file | change |", "|---|---|---|---|---|---|"]
         order = {"FAIL": 0, "behind": 1, "allowed": 2, "unknown": 3, "ahead": 4, "skipped": 5, "ok": 6}
         for r in sorted(shown, key=lambda r: (order.get(r["status"], 9), r["file"], r["name"])):
-            st = r["status"] + (f" ({r['reason']})" if r.get("reason") else "")
+            label = "WARN" if warn_only and r["status"] == "FAIL" else r["status"]
+            st = label + (f" ({r['reason']})" if r.get("reason") else "")
             md.append("| " + " | ".join(_cell(x) for x in (
                 st, f"{r['eco']}:{r['name']}", f"`{r['spec']}`", r["latest"], r["file"], r["change"])) + " |")
-            log.append(f"{r['status']:8} {r['eco']}:{r['name']}  declared {r['spec']!r}  latest {r['latest']}  "
+            log.append(f"{label:8} {r['eco']}:{r['name']}  declared {r['spec']!r}  latest {r['latest']}  "
                        f"({r['file']}{', ' + r['change'] if r['change'] else ''})")
             if gha and r["status"] == "FAIL":
-                print(f"::error file={r['file']}::{r['name']} {r['spec']} excludes the latest major "
+                level = "warning" if warn_only else "error"
+                print(f"::{level} file={r['file']}::{r['name']} {r['spec']} excludes the latest major "
                       f"({r['latest']}). Add it at the current major (pnpm add / uv add), or list it in "
                       f".majors-allow with a reason.")
     skipped = [r for r in rows if r["status"] == "skipped"]
@@ -606,7 +612,8 @@ def render(rows, notes, failed, mode, base):
     if failed:
         md += ["", "**A dependency this PR adds excludes its latest major.** Add it at the current major "
                    "(`pnpm add <pkg>` / `uv add <pkg>`), or exempt it in `.majors-allow` "
-                   "(`<npm|pypi>:<package> <reason>`)."]
+                   "(`<npm|pypi>:<package> <reason>`)."
+               + (" Report only: this check never fails the PR." if warn_only else "")]
     print(f"{title}\n{summary}")
     for line in log:
         print("  " + line)
@@ -623,16 +630,18 @@ def main(argv=None):
     ap.add_argument("mode", choices=("report", "pr"))
     ap.add_argument("--base", help="pr mode: the base commit/ref to compare with")
     ap.add_argument("--root", default=".", help="repo root (default: .)")
+    ap.add_argument("--warn-only", action="store_true",
+                    help="pr mode: warn (::warning + summary) instead of failing; always exit 0")
     a = ap.parse_args(argv)
     if a.mode == "pr" and not a.base:
         ap.error("pr needs --base <ref>")
     try:
         rows, notes, failed, mode = run_check(a.root, a.mode, a.base)
-        render(rows, notes, failed, mode, a.base or "")
+        render(rows, notes, failed, mode, a.base or "", a.warn_only)
     except Exception as e:  # a bug here must never block a PR: warn and pass
         print(f"::warning::check-majors could not run ({type(e).__name__}: {e}); passed")
         return 0
-    return 1 if failed else 0
+    return 1 if failed and not a.warn_only else 0
 
 
 if __name__ == "__main__":

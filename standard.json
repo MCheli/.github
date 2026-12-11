@@ -30,8 +30,8 @@
     "path": ".github/workflows/security.yml",
     "uses": "MCheli/.github/.github/workflows/security.yml@main",
     "template": "templates/security-caller.yml",
-    "required_checks": ["security / secrets", "security / deps", "security / sast", "security / majors"],
-    "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its four checks are required. notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
+    "required_checks": ["security / secrets", "security / deps", "security / sast"],
+    "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its three blocking checks are required (security / majors is report-only and never required). notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
   },
   "copilot_code_review": {
     "allowed_repos": ["RigReady"],
