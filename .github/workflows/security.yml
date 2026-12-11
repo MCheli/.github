@@ -11,6 +11,8 @@
 #   security / secrets   gitleaks over the commits the PR or push adds
 #   security / deps      OSV-Scanner over the lockfiles; fails only on HIGH/CRITICAL the change adds
 #   security / sast      Semgrep CE (p/default); fails only on new ERROR findings
+#   security / majors    scripts/check-majors.py; fails only when a PR adds a dependency at a range
+#                        that excludes its latest major (push/weekly/manual: report only, never fails)
 # Full mode (weekly + manual) scans the whole history / every finding, adds TruffleHog
 # (verified secrets only) and scans the published images with Trivy.
 name: security
@@ -337,3 +339,39 @@ jobs:
             echo "::error::Semgrep found $n new ERROR-severity issue(s): see the job summary (false positive: '# nosemgrep: <rule-id>')"
             exit 1
           fi
+
+  majors:
+    name: majors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MCheli/.github
+          ref: ${{ inputs.standard-ref }}
+          path: .mcheli-standard
+          persist-credentials: false
+      - name: Move the shared config out of the work tree
+        run: |
+          mv .mcheli-standard "$RUNNER_TEMP/mcheli-standard"
+          echo "STD=$RUNNER_TEMP/mcheli-standard" >> "$GITHUB_ENV"
+      - name: Dependency majors (check-majors.py)
+        env:
+          FULL: ${{ inputs.full }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          # PR: fails only on a dependency the PR adds (or a manifest it adds) at an old major.
+          # Push, weekly and manual runs: every dependency behind a major, in the summary only.
+          # Registry errors and ranges it can't parse never fail. Exemptions: .majors-allow.
+          if [ "$EVENT" = "pull_request" ] && [ "$FULL" != "true" ] && [ -n "$PR_BASE" ]; then
+            python3 "$STD/scripts/check-majors.py" pr --base "$PR_BASE"
+            exit $?
+          fi
+          python3 "$STD/scripts/check-majors.py" report || echo "::warning::check-majors report failed"
+          exit 0
