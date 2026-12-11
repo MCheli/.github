@@ -22,6 +22,17 @@ paths = [
   '''\.(?:svg|png|jpe?g|gif|ico|webp|woff2?|ttf|eot|pdf)$''',
 ]
 
+# Values that say what they are: test fixtures and CI smoke values ("test-secret",
+# "ci-smoke-...", "fake_token", "example-key"). Applies to every rule, default ones too.
+# The word has to stand alone between separators, so a random key that merely contains
+# the letters "test" is still flagged.
+[[allowlists]]
+description = "self-declared test / CI / fake values"
+regexTarget = "secret"
+regexes = [
+  '''(?i)(?:^|[-_.:])(?:test|testing|tests|fake|dummy|example|sample|placeholder|ci|smoke|mock|not[-_]?a[-_]?real|do[-_]?not[-_]?use|insecure|dev[-_]?only|local[-_]?only)(?:$|[-_.:\d])''',
+]
+
 # ---------------------------------------------------------------------------
 # Password hashes (an htpasswd line is a crackable password, not a key format)
 # ---------------------------------------------------------------------------
@@ -66,7 +77,13 @@ regexes = [
   '''^<.*>$''',
   '''^\*+$''',
   '''^[xX.]+$''',
-  '''(?i)^(?:pass(?:word)?|passwd|pwd|secret|token|pat|changeme|change_me|example|sample|dummy|placeholder|redacted|hidden|mask(?:ed)?|test|testing|demo|guest|anonymous|user(?:name)?|foo|bar|baz|x-oauth-basic|x-access-token)$''',
+  '''(?i)^(?:pass(?:word)?|passwd|pwd|secret|token|pat|changeme|change_me|example|sample|dummy|placeholder|redacted|hidden|mask(?:ed)?|test|testing|demo|guest|anonymous|user(?:name)?|foo|bar|baz|x-oauth-basic|x-access-token|postgres|root|admin)$''',
+]
+[[rules.allowlists]]
+description = "throwaway databases on the CI runner or a dev machine"
+regexTarget = "match"
+regexes = [
+  '''@(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$)''',
 ]
 
 [[rules]]
@@ -79,7 +96,8 @@ keywords = ["basic"]
 [[rules]]
 id = "curl-user-password"
 description = "curl -u / --user with a literal password"
-regex = '''(?:^|\s)(?:-u|--user)[\s=]+['"]?[^\s:'"$]{1,64}:([^\s'"$]{4,128})'''
+# Only on a curl/wget/http line: `date -u +%H:%M:%S` and `sort -u` are not credentials.
+regex = '''(?:curl|wget|http)\b[^\n]*?\s(?:-u|--user)[\s=]+['"]?[A-Za-z0-9._@-]{1,64}:([^\s'"$]{4,128})'''
 secretGroup = 1
 keywords = ["-u ", "--user"]
 [[rules.allowlists]]
@@ -115,6 +133,7 @@ regexes = [
   '''^[\w.-]+\.(?:txt|json|ya?ml|toml|pem|key|crt|env|ini|cfg|conf|html?|md|py|js|ts|sh)$''',  # file names
   '''[()\[\]]''',                                  # code
   '''^[a-z]+$''',                                  # a single lower-case word
+  '''^(?:same-origin|same-site|include|omit|strict|lax|no-store|no-cache)$''',  # fetch()/cookie options
 ]
 [[rules.allowlists]]
 description = "secret manager references, env lookups and CI expressions"
