@@ -7,12 +7,13 @@
 #       with:
 #         full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 #
-# Check names (required in every standard repo's ruleset):
+# Check names (secrets, deps and sast are required in every standard repo's ruleset):
 #   security / secrets   gitleaks over the commits the PR or push adds
 #   security / deps      OSV-Scanner over the lockfiles; fails only on HIGH/CRITICAL the change adds
 #   security / sast      Semgrep CE (p/default); fails only on new ERROR findings
-#   security / majors    scripts/check-majors.py; fails only when a PR adds a dependency at a range
-#                        that excludes its latest major (push/weekly/manual: report only, never fails)
+#   security / majors    scripts/check-majors.py; report only, never fails and isn't required: a PR
+#                        that adds a dependency at a range excluding its latest major gets ::warning
+#                        annotations and a job summary (push/weekly/manual: summary of every one)
 # Full mode (weekly + manual) scans the whole history / every finding, adds TruffleHog
 # (verified secrets only) and scans the published images with Trivy.
 name: security
@@ -366,12 +367,15 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
-          # PR: fails only on a dependency the PR adds (or a manifest it adds) at an old major.
-          # Push, weekly and manual runs: every dependency behind a major, in the summary only.
-          # Registry errors and ranges it can't parse never fail. Exemptions: .majors-allow.
+          # Report only, on every event: this step never fails (Mark: no more failing checks;
+          # the real fix is looking versions up at the source when writing them).
+          # PR: a dependency the PR adds (or a manifest it adds) at an old major -> ::warning
+          # annotations + job summary. Push, weekly and manual runs: every dependency behind a
+          # major, in the summary. Registry errors never fail. Exemptions: .majors-allow.
           if [ "$EVENT" = "pull_request" ] && [ "$FULL" != "true" ] && [ -n "$PR_BASE" ]; then
-            python3 "$STD/scripts/check-majors.py" pr --base "$PR_BASE"
-            exit $?
+            python3 "$STD/scripts/check-majors.py" pr --base "$PR_BASE" --warn-only \
+              || echo "::warning::check-majors pr exited $? (ignored: report only)"
+            exit 0
           fi
           python3 "$STD/scripts/check-majors.py" report || echo "::warning::check-majors report failed"
           exit 0

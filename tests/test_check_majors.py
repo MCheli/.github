@@ -428,3 +428,53 @@ def test_main_crash_passes(monkeypatch, capsys):
     monkeypatch.setattr(cm, "run_check", crash)
     assert cm.main(["pr", "--base", "HEAD"]) == 0
     assert "could not run" in capsys.readouterr().out
+
+
+def test_warn_only_warns_and_passes(repo, monkeypatch, tmp_path_factory, capsys):
+    root, base = repo
+    write(root, "site/package.json", {"dependencies": {"nuxt": "^3.17.0", "vue": "^3.5.0"}})
+    commit(root)
+    monkeypatch.setattr(cm, "fetch_latest", fake_fetch)
+    summary = tmp_path_factory.mktemp("s") / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert cm.main(["pr", "--base", base, "--root", str(root), "--warn-only"]) == 0
+    out = capsys.readouterr().out
+    assert "::warning file=site/package.json::nuxt ^3.17.0 excludes the latest major (4.7.1)" in out
+    assert "::error" not in out
+    text = summary.read_text()
+    assert "| WARN | npm:nuxt | `^3.17.0` | 4.7.1 | site/package.json | new manifest |" in text
+    assert "Report only: this check never fails the PR." in text
+
+
+def test_warn_only_without_findings_passes(repo, monkeypatch, capsys):
+    root, base = repo
+    write(root, "site/package.json", {"dependencies": {"nuxt": "^4.0.0"}})
+    commit(root)
+    monkeypatch.setattr(cm, "fetch_latest", fake_fetch)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert cm.main(["pr", "--base", base, "--root", str(root), "--warn-only"]) == 0
+    out = capsys.readouterr().out
+    assert "::error" not in out and "::warning file=" not in out
+
+
+def test_warn_only_registry_down_passes(repo, monkeypatch, capsys):
+    root, base = repo
+    write(root, "frontend/package.json", {"dependencies": {"vue": "^3.5.0", "pinia": "^3.0.0", "nuxt": "^3.17.0"}})
+    commit(root)
+
+    def boom(url):
+        raise urllib.error.URLError("down")
+    monkeypatch.setattr(cm, "_get_json", boom)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert cm.main(["pr", "--base", base, "--root", str(root), "--warn-only"]) == 0
+    out = capsys.readouterr().out
+    assert "::warning::" in out and "::error" not in out
+
+
+def test_warn_only_crash_passes(monkeypatch, capsys):
+    def crash(*a, **k):
+        raise RuntimeError("bug")
+    monkeypatch.setattr(cm, "run_check", crash)
+    assert cm.main(["pr", "--base", "HEAD", "--warn-only"]) == 0
+    assert "could not run" in capsys.readouterr().out

@@ -24,7 +24,8 @@ one of the repo's languages). Private repos skip those (not available on the pla
   to the default branch are refused for everyone)
 
 **D. Security scans** — every repo runs [`.github/workflows/security.yml`](.github/workflows/security.yml)
-from here on every PR (see [Security scans](#security-scans)); its four checks are required.
+from here on every PR (see [Security scans](#security-scans)); its three blocking checks (`secrets`, `deps`, `sast`) are
+required; `security / majors` is report-only and never required.
 
 **E. Copilot code review only on RigReady** (Copilot credits). A `copilot_code_review` rule in
 any other repo's rulesets is drift; `apply` removes just that rule.
@@ -76,13 +77,16 @@ itself.
 | `security / secrets` | gitleaks 8.30.1 | only the PR's commits (`base..head`; on push, the pushed range) | any secret: gitleaks' default key formats plus plain passwords ([`.gitleaks.toml`](.gitleaks.toml): htpasswd/bcrypt/apr1 hashes, `user:password@` in URLs, `Authorization: Basic`, `curl -u`, `password`/`secret`/`token` = a literal value) |
 | `security / deps` | OSV-Scanner 2.7.1 (+ Trivy 0.76.2) | every lockfile (uv.lock, requirements*.txt, package-lock.json, pnpm-lock.yaml, go.sum, ...), head vs base; base images of a changed Dockerfile | a HIGH/CRITICAL vulnerability (CVSS ≥ 7) the PR **adds**; a new base image with a new fixable HIGH/CRITICAL |
 | `security / sast` | Semgrep CE 1.186.0, `p/default`, `--metrics=off` | `--baseline-commit` = the PR's base | a **new** ERROR-severity finding |
-| `security / majors` | [`scripts/check-majors.py`](scripts/check-majors.py) (stdlib Python, npm and PyPI registries) | direct dependencies in every `package.json` and `pyproject.toml`, head vs base | a dependency the PR **adds** (or a manifest it adds) at a range that excludes the latest major (`^3.17.0` when nuxt is 4.x; 0.x counts as its own major) |
+| `security / majors` | [`scripts/check-majors.py`](scripts/check-majors.py) (stdlib Python, npm and PyPI registries) | direct dependencies in every `package.json` and `pyproject.toml`, head vs base | **never fails, not required (report only).** A dependency the PR **adds** (or a manifest it adds) at a range that excludes the latest major (`^3.17.0` when nuxt is 4.x; 0.x counts as its own major) gets a `::warning` annotation and a row in the job summary |
 
 A check never fails for something already on main: old vulnerabilities and old findings are
-reported in the job summary only. `majors` never fails on a changed range of an existing
-dependency (Dependabot bumps inside an old major, security fixes), a registry or network error,
-or a range it can't parse (`workspace:`, `file:`, git, ...); on push and in the weekly run it
-lists every dependency behind a major in the summary and never fails. Run it locally with
+reported in the job summary only. `majors` is report-only on every event (`check-majors.py pr
+--warn-only`): the step always exits 0, so the job is green even when it warns, and it is not in
+any ruleset's required checks. Mark doesn't want more failing checks; the real fix is upstream,
+agents looking a version up at the source (`pnpm view <pkg> version`, PyPI, the framework's docs)
+instead of writing one from memory. Registry or network errors and ranges it can't parse
+(`workspace:`, `file:`, git, ...) are skipped with a warning; on push and in the weekly run it
+lists every dependency behind a major in the summary. Run it locally with
 `python3 scripts/check-majors.py report` (or `pr --base origin/main`) from a repo's root. Logs and summaries never contain a secret value or the matched
 code. Every tool is a pinned release checked against its sha256; actions are pinned by SHA.
 Public repos also keep GitHub's own secret scanning, push protection and CodeQL.
@@ -93,8 +97,9 @@ Public repos also keep GitHub's own secret scanning, push protection and CodeQL.
   (`commit:file:rule:line`, shown in the job summary) to the repo's `.gitleaksignore`, with a
   `#` comment above it saying why. Only for genuine false positives: a real secret gets rotated.
 - **Semgrep**: `# nosemgrep: <rule-id>` (or `// nosemgrep: ...`) on the line, with a reason.
-- **majors**: add the package at its current major (`pnpm add <pkg>`, `uv add <pkg>`). If it
-  really must stay on an older major, add a line `<npm|pypi>:<package> <reason>` to the repo's
+- **majors**: never blocks a PR; a warning just means a dependency was added behind its latest
+  major. Add the package at its current major (`pnpm add <pkg>`, `uv add <pkg>`). If it
+  really must stay on an older major (and you want the warning gone), add a line `<npm|pypi>:<package> <reason>` to the repo's
   `.majors-allow` (repo root, e.g. `npm:nuxt the kiosk's browser can't run Nuxt 4 yet`); the
   reason is required, a line without one is ignored. The job summary still lists it as `allowed`.
 - **OSV**: upgrade the package; if there is no fix and it can't be reached, an `osv-scanner.toml`
@@ -129,7 +134,7 @@ doesn't see that, the sweep does (no scheduled run in the last week).
 - The reusable workflow has no `permissions` block: its jobs get what the caller grants
   (`contents: read`, plus `packages: read` in repos that publish ghcr.io images, which full mode
   needs to scan private images).
-- Each run bills about 4 minutes (four jobs of well under a minute each) on private repos;
+- Each run bills about 4 minutes (four jobs of well under a minute each; three are required checks) on private repos;
   public repos are free. With ~125 PRs a month across the 6 private repos (mostly homelab-k8s),
   that is roughly 1.1-1.6k minutes a month, plus ~100 for the weekly scans, inside GitHub Pro's
   3,000 included minutes together with the repos' existing CI. `gh api /users/MCheli/settings/billing/actions`
