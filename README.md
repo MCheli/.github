@@ -113,6 +113,28 @@ ntfy as counts and rule names, never values).
 Scheduled workflows on a repo with no activity for 60 days are switched off by GitHub; `check`
 doesn't see that, the sweep does (no scheduled run in the last week).
 
+### Runs, permissions and cost
+
+- Only a PR's newer run cancels its older one; runs on main (push, weekly, manual) never cancel
+  each other, so every pushed range and every full scan completes.
+- The reusable workflow has no `permissions` block: its jobs get what the caller grants
+  (`contents: read`, plus `packages: read` in repos that publish ghcr.io images, which full mode
+  needs to scan private images).
+- Each run bills about 3 minutes (three jobs of well under a minute each) on private repos;
+  public repos are free. With ~125 PRs a month across the 6 private repos (mostly homelab-k8s),
+  that is roughly 0.8-1.2k minutes a month, plus ~80 for the weekly scans, inside GitHub Pro's
+  3,000 included minutes together with the repos' existing CI. `gh api /users/MCheli/settings/billing/actions`
+  (needs the `user` scope) shows the month's use.
+
+### Copilot code review
+
+Only RigReady has it (its own `protect-default-branch` ruleset, `copilot_code_review`), because
+Copilot credits don't stretch to every repo. `check` reports a `copilot_code_review` rule in any
+other repo's rulesets as drift and `apply` removes just that rule. The account-level "automatic
+review of all my PRs" setting (github.com/settings/copilot) has no API; on 2026-12-10 it was
+effectively off: none of the 22 rollout PRs outside RigReady got a Copilot review request, and
+RigReady#182 got its review.
+
 ## Changing the standard
 
 Edit `standard.json` in a pull request (adding a repo, a required check after a CI job is
