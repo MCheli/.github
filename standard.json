@@ -61,7 +61,8 @@
     "server-site": {"profile": "standard", "required_checks": ["site", "docker"]},
     "session-dispatch": {"profile": "standard", "required_checks": ["test", "docker"]},
     "tallied": {"profile": "standard", "required_checks": ["Test", "Migrate an empty database", "Build & Push Docker Image"]},
-    "tasks": {"profile": "standard", "required_checks": ["backend", "frontend", "docker"]}
+    "tasks": {"profile": "standard", "required_checks": ["backend", "frontend", "docker"]},
+    "unifi-mcp": {"profile": "standard", "required_checks": ["test", "image"]}
   },
   "legacy_untouched": [
     "Alexa-ModelChanger", "andrewchristina2018.com", "codestar-express-splunking", "CommunityServerManager",
