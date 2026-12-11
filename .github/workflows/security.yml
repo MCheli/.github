@@ -106,7 +106,7 @@ jobs:
           exit $rc
 
       - name: Install TruffleHog ${{ env.TRUFFLEHOG_VERSION }}
-        if: inputs.full
+        if: always() && inputs.full
         run: |
           set -euo pipefail
           f="trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz"
@@ -194,7 +194,7 @@ jobs:
 
       - name: Install Trivy ${{ env.TRIVY_VERSION }}
         id: trivy
-        if: inputs.full && inputs.images != '' || github.event_name == 'pull_request'
+        if: always() && (inputs.full && inputs.images != '' || github.event_name == 'pull_request')
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
