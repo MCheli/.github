@@ -33,6 +33,51 @@ regexes = [
   '''(?i)(?:^|[-_.:])(?:test|testing|tests|fake|dummy|example|sample|placeholder|ci|smoke|mock|not[-_]?a[-_]?real|do[-_]?not[-_]?use|insecure|dev[-_]?only|local[-_]?only)(?:$|[-_.:\d])''',
 ]
 
+# The RFC 6455 sample WebSocket key (docs quote it in curl examples).
+[[allowlists]]
+description = "published sample values"
+stopwords = ["dGhlIHNhbXBsZSBub25jZQ=="]
+
+# The plain-password rules below (not gitleaks' key-format rules, which still run
+# everywhere) skip test code and example env files: fixtures and placeholders, not
+# credentials. A real key format in a test file is still caught by the default rules.
+[[allowlists]]
+description = "tests and example env files, for the plain-password rules only"
+targetRules = ["quoted-credential-assignment", "env-credential-assignment", "url-credentials",
+               "curl-user-password", "basic-auth-header", "bcrypt-hash", "apr1-hash", "htpasswd-line"]
+paths = [
+  '''(?:^|/)(?:tests?|__tests__|spec|e2e|fixtures?|testdata)/''',
+  '''(?:^|/)(?:test_[^/]*|[^/]*_test\.[a-z]+|[^/]*\.(?:test|spec)\.[jt]sx?|conftest\.py)$''',
+  '''(?:^|/)\.env\.(?:example|sample|template|dist)$''',
+  '''(?:^|/)[^/]*\.example(?:\.[a-z]+)?$''',
+]
+
+# Values that are placeholders by their shape, for the plain-password rules: ALL-CAPS
+# names (<ADMIN_SECRET>, CHANGE_ME_PASSWORD), lower-case word-word phrases with no digits
+# ("paste-the-key-here"), plain numbers, HTTP header names.
+[[allowlists]]
+description = "placeholder-shaped values, for the plain-password rules only"
+targetRules = ["quoted-credential-assignment", "env-credential-assignment", "url-credentials", "curl-user-password"]
+regexTarget = "secret"
+regexes = [
+  '''^[<{%$\[]*[A-Z]+(?:_[A-Z0-9]+)*[>}%\]]*$''',   # NAME_LIKE_THIS (a random A-Z0-9 string has no underscores)
+  '''^[a-z]+(?:[-_][a-z]+)+$''',
+  '''^[\d_,.]+$''',
+  '''^[Xx]-[A-Za-z-]+$''',
+  '''^(?:pbkdf2|argon2|scrypt|bcrypt|sha|hmac)[\w-]*$''',
+]
+
+# Settings that are about a credential but are not one (API_KEY_HEADER = "X-API-Key",
+# TOKEN_TTL = 3600), and comparisons (if key == "demo").
+[[allowlists]]
+description = "credential metadata and comparisons, for the plain-password rules only"
+targetRules = ["quoted-credential-assignment", "env-credential-assignment"]
+regexTarget = "line"
+regexes = [
+  '''(?i)(?:password|passwd|secret|token|key|credentials?)_?(?:header|scheme|algorithm|algo|name|field|param|iterations|rounds|ttl|lifetime|expiry|length|len|size|prefix|type|kind|label|path|file|env|var|url)\b''',
+  '''[=!]==?\s*(?:[rbuf]{0,2})['"]''',
+]
+
 # ---------------------------------------------------------------------------
 # Password hashes (an htpasswd line is a crackable password, not a key format)
 # ---------------------------------------------------------------------------
