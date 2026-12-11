@@ -31,8 +31,9 @@ on:
         type: string
         default: main
 
-permissions:
-  contents: read
+# No permissions block here on purpose: the jobs get exactly what the caller grants
+# (contents: read, plus packages: read in repos that publish ghcr.io images, so full mode
+# can scan private images). A block here would cap the caller's grant and drop packages.
 
 env:
   GITLEAKS_VERSION: "8.30.1"
