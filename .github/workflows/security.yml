@@ -1,0 +1,338 @@
+# Shared security scans for every MCheli repo. Each repo calls this from its own
+# .github/workflows/security.yml (see README.md "Security scans"):
+#
+#   jobs:
+#     security:
+#       uses: MCheli/.github/.github/workflows/security.yml@main
+#       with:
+#         full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+#
+# Check names (required in every standard repo's ruleset):
+#   security / secrets   gitleaks over the commits the PR or push adds
+#   security / deps      OSV-Scanner over the lockfiles; fails only on HIGH/CRITICAL the change adds
+#   security / sast      Semgrep CE (p/default); fails only on new ERROR findings
+# Full mode (weekly + manual) scans the whole history / every finding, adds TruffleHog
+# (verified secrets only) and scans the published images with Trivy.
+name: security
+
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: "Full scan: whole git history, every finding, TruffleHog, published images"
+        type: boolean
+        default: false
+      images:
+        description: "Published images to scan in full mode, one per line (e.g. ghcr.io/mcheli/tasks:latest)"
+        type: string
+        default: ""
+      standard-ref:
+        description: "Ref of MCheli/.github to take the config and helper scripts from"
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"   # gitleaks_8.30.1_linux_x64.tar.gz
+  OSV_VERSION: "2.7.1"
+  OSV_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"        # osv-scanner_linux_amd64
+  TRUFFLEHOG_VERSION: "3.100.1"
+  TRUFFLEHOG_SHA256: "b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69" # trufflehog_3.100.1_linux_amd64.tar.gz
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"      # trivy_0.76.2_Linux-64bit.tar.gz
+  SEMGREP_VERSION: "1.186.0"
+
+jobs:
+  secrets:
+    name: secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MCheli/.github
+          ref: ${{ inputs.standard-ref }}
+          path: .mcheli-standard
+          persist-credentials: false
+      - name: Move the shared config out of the work tree
+        run: |
+          mv .mcheli-standard "$RUNNER_TEMP/mcheli-standard"
+          echo "STD=$RUNNER_TEMP/mcheli-standard" >> "$GITHUB_ENV"
+      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }}
+        run: |
+          set -euo pipefail
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+      - name: gitleaks
+        env:
+          FULL: ${{ inputs.full }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          range=""
+          if [ "$FULL" = "true" ]; then
+            range=""                                   # whole history
+          elif [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "pull_request_target" ]; then
+            range="${PR_BASE}..${PR_HEAD}"             # only the PR's own commits
+          elif [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            range="${BEFORE}..${GITHUB_SHA}"           # the pushed range
+          else
+            range="-1 ${GITHUB_SHA}"                   # new branch or unknown before: the tip commit
+          fi
+          args=(git --config "$STD/.gitleaks.toml" --redact --no-banner --exit-code 1
+                --report-format json --report-path "$RUNNER_TEMP/gitleaks.json")
+          [ -f .gitleaksignore ] && args+=(--gitleaks-ignore-path .gitleaksignore)
+          [ -n "$range" ] && args+=(--log-opts="$range")
+          echo "scanning: ${range:-whole history}"
+          "$RUNNER_TEMP/gitleaks" "${args[@]}" .
+          rc=$?
+          python3 "$STD/scripts/security/secrets_report.py" gitleaks "$RUNNER_TEMP/gitleaks.json" 2>/dev/null
+          if [ $rc -ne 0 ]; then
+            echo "::error::gitleaks found secrets (values redacted). See the job summary; false positives: README of MCheli/.github"
+          fi
+          exit $rc
+
+      - name: Install TruffleHog ${{ env.TRUFFLEHOG_VERSION }}
+        if: inputs.full
+        run: |
+          set -euo pipefail
+          f="trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" "https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}/$f"
+          echo "${TRUFFLEHOG_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" trufflehog
+      - name: TruffleHog (whole history, verified secrets only)
+        if: always() && inputs.full
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          # JSON goes to a file and only detector/file/line/commit/verified are printed.
+          "$RUNNER_TEMP/trufflehog" git "file://$PWD" --results=verified --json --no-update \
+            > "$RUNNER_TEMP/trufflehog.jsonl" 2> "$RUNNER_TEMP/trufflehog.err"
+          rc=$?
+          [ $rc -ne 0 ] && { grep -v '"Raw' "$RUNNER_TEMP/trufflehog.err" | tail -n 20; echo "::error::TruffleHog exited $rc"; exit $rc; }
+          python3 "$STD/scripts/security/secrets_report.py" trufflehog "$RUNNER_TEMP/trufflehog.jsonl" 2> "$RUNNER_TEMP/th.count"
+          n=$(tail -n 1 "$RUNNER_TEMP/th.count")
+          rm -f "$RUNNER_TEMP/trufflehog.jsonl"
+          if [ "$n" != "0" ]; then
+            echo "::error::TruffleHog verified $n LIVE secret(s) in the history: rotate them (see the job summary)"
+            exit 1
+          fi
+
+  deps:
+    name: deps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MCheli/.github
+          ref: ${{ inputs.standard-ref }}
+          path: .mcheli-standard
+          persist-credentials: false
+      - name: Move the shared config out of the work tree
+        run: |
+          mv .mcheli-standard "$RUNNER_TEMP/mcheli-standard"
+          echo "STD=$RUNNER_TEMP/mcheli-standard" >> "$GITHUB_ENV"
+      - name: Install OSV-Scanner ${{ env.OSV_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: OSV-Scanner (lockfiles)
+        env:
+          FULL: ${{ inputs.full }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          scan() {  # scan <dir> <out.json>; exit 0 = clean, 1 = vulns found, 128 = no lockfiles
+            "$RUNNER_TEMP/osv-scanner" scan source -r --format json --output "$2" \
+              "$1" > "$2.log" 2>&1
+            local rc=$?
+            if [ $rc -ne 0 ] && [ $rc -ne 1 ] && [ $rc -ne 128 ]; then cat "$2.log"; return $rc; fi
+            [ $rc -eq 128 ] && echo '{"results":[]}' > "$2"
+            return 0
+          }
+          scan . "$RUNNER_TEMP/head.json" || { echo "::error::OSV-Scanner failed"; exit 2; }
+          base=""
+          if [ "$FULL" != "true" ]; then
+            if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"
+            elif [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then base="$BEFORE"
+            fi
+          fi
+          if [ "$FULL" = "true" ]; then
+            python3 "$STD/scripts/security/osv_report.py" --head "$RUNNER_TEMP/head.json" --fail-on none \
+              --title "Dependency vulnerabilities, every finding (full scan)"
+          elif [ -z "$base" ]; then
+            echo "no base commit to compare with: report only"
+            python3 "$STD/scripts/security/osv_report.py" --head "$RUNNER_TEMP/head.json" --fail-on none
+          else
+            git worktree add --detach "$RUNNER_TEMP/base" "$base" > /dev/null 2>&1 \
+              || { echo "::warning::could not check out the base $base: report only"; \
+                   python3 "$STD/scripts/security/osv_report.py" --head "$RUNNER_TEMP/head.json" --fail-on none; exit 0; }
+            scan "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.json" || { echo "::error::OSV-Scanner failed on the base"; exit 2; }
+            python3 "$STD/scripts/security/osv_report.py" --head "$RUNNER_TEMP/head.json" --base "$RUNNER_TEMP/base.json" --fail-on new
+          fi
+
+      - name: Install Trivy ${{ env.TRIVY_VERSION }}
+        id: trivy
+        if: inputs.full && inputs.images != '' || github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Only needed when the PR changes a Dockerfile.
+            git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" \
+              | grep -E '(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile)$' | grep -v '\.dockerignore$' > "$RUNNER_TEMP/dockerfiles.txt" || true
+            if [ ! -s "$RUNNER_TEMP/dockerfiles.txt" ]; then echo "need=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fi
+          echo "need=true" >> "$GITHUB_OUTPUT"
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" trivy
+      - name: Trivy (published images, report only)
+        if: always() && inputs.full && inputs.images != '' && steps.trivy.outputs.need == 'true'
+        env:
+          IMAGES: ${{ inputs.images }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          i=0
+          while read -r img; do
+            [ -z "$img" ] && continue
+            i=$((i+1))
+            if ! "$RUNNER_TEMP/trivy" image --quiet --format json --scanners vuln --output "$RUNNER_TEMP/img$i.json" "$img"; then
+              # a public package may refuse the repo token: retry anonymously
+              TRIVY_USERNAME= TRIVY_PASSWORD= "$RUNNER_TEMP/trivy" image --quiet --format json --scanners vuln \
+                --output "$RUNNER_TEMP/img$i.json" "$img" || { echo "::warning::could not scan $img"; continue; }
+            fi
+            python3 "$STD/scripts/security/trivy_report.py" --label "$img" --head "$RUNNER_TEMP/img$i.json" --fail-on none
+          done <<< "$IMAGES"
+      - name: Trivy (base images of changed Dockerfiles)
+        if: github.event_name == 'pull_request' && steps.trivy.outputs.need == 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          # The base images named in FROM lines, before and after the PR. A PR that changes a
+          # base image fails only on fixable HIGH/CRITICAL the new image has and the old one didn't.
+          froms() {  # froms <rev> <file>: external images in FROM lines (no ARGs, no stage names, no scratch)
+            git show "$1:$2" 2>/dev/null | python3 -c '
+          import re, sys
+          stages, out = set(), []
+          for line in sys.stdin:
+              m = re.match(r"\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
+              if not m: continue
+              img, alias = m.group(1), m.group(2)
+              if "$" not in img and img.lower() != "scratch" and img not in stages: out.append(img)
+              if alias: stages.add(alias)
+          print("\n".join(sorted(set(out))))'
+          }
+          : > "$RUNNER_TEMP/head-imgs"; : > "$RUNNER_TEMP/base-imgs"
+          while read -r df; do
+            froms "$PR_HEAD" "$df" >> "$RUNNER_TEMP/head-imgs"
+            froms "$PR_BASE" "$df" >> "$RUNNER_TEMP/base-imgs"
+          done < "$RUNNER_TEMP/dockerfiles.txt"
+          new_imgs=$(sort -u "$RUNNER_TEMP/head-imgs" | comm -23 - <(sort -u "$RUNNER_TEMP/base-imgs"))
+          old_imgs=$(sort -u "$RUNNER_TEMP/base-imgs" | comm -23 - <(sort -u "$RUNNER_TEMP/head-imgs"))
+          if [ -z "$new_imgs" ]; then echo "no base image changed"; exit 0; fi
+          heads=(); bases=(); i=0
+          for img in $new_imgs; do i=$((i+1))
+            "$RUNNER_TEMP/trivy" image --quiet --format json --scanners vuln --output "$RUNNER_TEMP/h$i.json" "$img" \
+              && heads+=(--head "$RUNNER_TEMP/h$i.json") || echo "::warning::could not scan $img (report only)"
+          done
+          for img in $old_imgs; do i=$((i+1))
+            "$RUNNER_TEMP/trivy" image --quiet --format json --scanners vuln --output "$RUNNER_TEMP/b$i.json" "$img" \
+              && bases+=(--base "$RUNNER_TEMP/b$i.json") || true
+          done
+          [ ${#heads[@]} -eq 0 ] && exit 0
+          if [ -n "$old_imgs" ] && [ ${#bases[@]} -eq 0 ]; then
+            echo "::warning::the old base image could not be scanned: report only"
+            python3 "$STD/scripts/security/trivy_report.py" --label "new base images" "${heads[@]}" --fail-on none; exit 0
+          fi
+          [ ${#bases[@]} -eq 0 ] && bases=(--base /dev/null)
+          python3 "$STD/scripts/security/trivy_report.py" --label "new base images: $(echo $new_imgs)" "${heads[@]}" "${bases[@]}" --fail-on new
+
+  sast:
+    name: sast
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MCheli/.github
+          ref: ${{ inputs.standard-ref }}
+          path: .mcheli-standard
+          persist-credentials: false
+      - name: Move the shared config out of the work tree
+        run: |
+          mv .mcheli-standard "$RUNNER_TEMP/mcheli-standard"
+          echo "STD=$RUNNER_TEMP/mcheli-standard" >> "$GITHUB_ENV"
+      - name: Install Semgrep CE ${{ env.SEMGREP_VERSION }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+          "$RUNNER_TEMP/semgrep/bin/semgrep" --version
+      - name: Semgrep (p/default, ERROR severity)
+        env:
+          FULL: ${{ inputs.full }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          SEMGREP_SEND_METRICS: "off"
+        run: |
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
+          args=(scan --config p/default --metrics=off --disable-version-check --oss-only
+                --severity ERROR --json --output "$RUNNER_TEMP/semgrep.json" --timeout 30 --quiet)
+          base=""
+          if [ "$FULL" != "true" ]; then
+            if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"
+            elif [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then base="$BEFORE"
+            fi
+          fi
+          # The matched code is never printed (it can hold a secret): only rule, file, line, message.
+          if [ -n "$base" ]; then
+            args+=(--baseline-commit "$base")   # only findings this change adds
+            title="Semgrep (p/default, ERROR): new since ${base:0:12}"
+          elif [ "$FULL" = "true" ]; then
+            title="Semgrep (p/default, ERROR): every finding (full scan)"
+          else
+            title="Semgrep (p/default, ERROR): every finding (no base to compare with, report only)"
+          fi
+          "$RUNNER_TEMP/semgrep/bin/semgrep" "${args[@]}" > "$RUNNER_TEMP/semgrep.log" 2>&1
+          rc=$?
+          if [ $rc -ne 0 ] || [ ! -s "$RUNNER_TEMP/semgrep.json" ]; then
+            grep -v -i 'secret\|token\|password' "$RUNNER_TEMP/semgrep.log" | tail -n 30
+            echo "::error::semgrep failed ($rc)"; exit 2
+          fi
+          python3 "$STD/scripts/security/semgrep_report.py" "$RUNNER_TEMP/semgrep.json" "$title" 2> "$RUNNER_TEMP/semgrep.count"
+          n=$(tail -n 1 "$RUNNER_TEMP/semgrep.count")
+          if [ -n "$base" ] && [ "$n" != "0" ]; then
+            echo "::error::Semgrep found $n new ERROR-severity issue(s): see the job summary (false positive: '# nosemgrep: <rule-id>')"
+            exit 1
+          fi

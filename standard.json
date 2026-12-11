@@ -26,8 +26,19 @@
     "settings-only": "settings + security only; the repo keeps its own (stricter) rulesets, which this script never touches"
   },
   "github_actions_integration_id": 15368,
+  "security_workflow": {
+    "path": ".github/workflows/security.yml",
+    "uses": "MCheli/.github/.github/workflows/security.yml@main",
+    "template": "templates/security-caller.yml",
+    "required_checks": ["security / secrets", "security / deps", "security / sast"],
+    "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its three checks are required. notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
+  },
+  "copilot_code_review": {
+    "allowed_repos": ["RigReady"],
+    "note": "Copilot code review only on RigReady (credits). Any copilot_code_review rule in any other repo's rulesets is drift; apply removes just that rule. RigReady must keep its rule (check only)."
+  },
   "repos": {
-    ".github": {"profile": "standard", "required_checks": []},
+    ".github": {"profile": "standard", "required_checks": [], "security_workflow_path": ".github/workflows/security-self.yml", "security_workflow_uses": "./.github/workflows/security.yml"},
     "repo-template": {"profile": "standard", "required_checks": ["test"]},
     "83rr-control": {"profile": "standard", "required_checks": ["actions", "actions-docker", "backend", "docker", "frontend"]},
     "83rr-poweredge": {"profile": "standard", "required_checks": []},
@@ -44,9 +55,9 @@
     "lidar-grade-explorer": {"profile": "standard", "required_checks": []},
     "mac-mini-collector": {"profile": "standard", "required_checks": []},
     "mcp-oauth": {"profile": "standard", "required_checks": ["test (3.11)", "test (3.12)", "test (3.13)"]},
-    "notes": {"profile": "exempt-autocommit", "required_checks": [], "note": "ai-context-autocommit on the server pushes unsigned commits to main every 15 minutes"},
+    "notes": {"profile": "exempt-autocommit", "required_checks": [], "security_workflow": false, "note": "ai-context-autocommit on the server pushes unsigned commits to main every 15 minutes; no workflow in the repo (scanned weekly from MCheli/.github security-notes.yml)"},
     "PersonalWebsite": {"profile": "standard", "required_checks": ["test", "tour", "build-frontend", "build-api"]},
-    "RigReady": {"profile": "settings-only", "required_checks": [], "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks)"},
+    "RigReady": {"profile": "settings-only", "required_checks": [], "security_checks_ruleset": "protect-default-branch", "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks); the script only adds the three security checks to protect-default-branch's required checks and never removes anything there"},
     "server-site": {"profile": "standard", "required_checks": ["site", "docker"]},
     "session-dispatch": {"profile": "standard", "required_checks": ["test", "docker"]},
     "tallied": {"profile": "standard", "required_checks": ["Test", "Migrate an empty database", "Build & Push Docker Image"]},
