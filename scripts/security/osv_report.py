@@ -17,6 +17,14 @@ import sys
 DB_SEVERITY = {"CRITICAL": 9.0, "HIGH": 7.0, "MODERATE": 5.0, "MEDIUM": 5.0, "LOW": 2.0}
 
 
+def rel(src):
+    """Path relative to the checkout (head) or the base worktree."""
+    for root in (os.environ.get("RUNNER_TEMP", "") + "/base", os.environ.get("GITHUB_WORKSPACE", "")):
+        if root and src.startswith(root + "/"):
+            return src[len(root) + 1:]
+    return src
+
+
 def load(path):
     if not path or not os.path.exists(path) or os.path.getsize(path) == 0:
         return []
@@ -49,7 +57,7 @@ def load(path):
                                 if "fixed" in ev:
                                     fixed.add(ev["fixed"])
                 out.append({
-                    "source": src.split("/repo/", 1)[-1],
+                    "source": rel(src),
                     "ecosystem": p.get("ecosystem", "?"),
                     "name": p.get("name", "?"),
                     "version": p.get("version", "?"),

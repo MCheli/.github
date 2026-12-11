@@ -81,7 +81,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           range=""
           if [ "$FULL" = "true" ]; then
             range=""                                   # whole history
@@ -116,7 +116,7 @@ jobs:
       - name: TruffleHog (whole history, verified secrets only)
         if: always() && inputs.full
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           # JSON goes to a file and only detector/file/line/commit/verified are printed.
           "$RUNNER_TEMP/trufflehog" git "file://$PWD" --results=verified --json --no-update \
             > "$RUNNER_TEMP/trufflehog.jsonl" 2> "$RUNNER_TEMP/trufflehog.err"
@@ -162,7 +162,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           scan() {  # scan <dir> <out.json>; exit 0 = clean, 1 = vulns found, 128 = no lockfiles
             "$RUNNER_TEMP/osv-scanner" scan source -r --format json --output "$2" \
               "$1" > "$2.log" 2>&1
@@ -215,7 +215,7 @@ jobs:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           i=0
           while read -r img; do
             [ -z "$img" ] && continue
@@ -233,7 +233,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           # The base images named in FROM lines, before and after the PR. A PR that changes a
           # base image fails only on fixable HIGH/CRITICAL the new image has and the old one didn't.
           froms() {  # froms <rev> <file>: external images in FROM lines (no ARGs, no stage names, no scratch)
@@ -306,7 +306,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SEMGREP_SEND_METRICS: "off"
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # GitHub runs bash -e; exit codes are checked by hand
           args=(scan --config p/default --metrics=off --disable-version-check --oss-only
                 --severity ERROR --json --output "$RUNNER_TEMP/semgrep.json" --timeout 30 --quiet)
           base=""
