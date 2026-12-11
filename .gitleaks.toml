@@ -30,7 +30,7 @@ paths = [
 description = "self-declared test / CI / fake values"
 regexTarget = "secret"
 regexes = [
-  '''(?i)(?:^|[-_.:])(?:test|testing|tests|fake|dummy|example|sample|placeholder|ci|smoke|mock|not[-_]?a[-_]?real|do[-_]?not[-_]?use|insecure|dev[-_]?only|local[-_]?only)(?:$|[-_.:\d])''',
+  '''(?i)(?:^|[-_.:])(?:test|testing|tests|fake|dummy|example|sample|placeholder|ci|smoke|mock|not[-_]?a[-_]?real|do[-_]?not[-_]?use|insecure|dev[-_]?only|local[-_]?only|e2e|not[-_]for)(?:$|[-_.:\d])''',
 ]
 
 # The RFC 6455 sample WebSocket key (docs quote it in curl examples).
@@ -38,13 +38,14 @@ regexes = [
 description = "published sample values"
 stopwords = ["dGhlIHNhbXBsZSBub25jZQ=="]
 
-# The plain-password rules below (not gitleaks' key-format rules, which still run
-# everywhere) skip test code and example env files: fixtures and placeholders, not
+# The plain-password rules below and gitleaks' entropy-based generic-api-key / curl-auth-user
+# (not the key-format rules, which still run everywhere) skip test code and example env files: fixtures and placeholders, not
 # credentials. A real key format in a test file is still caught by the default rules.
 [[allowlists]]
 description = "tests and example env files, for the plain-password rules only"
 targetRules = ["quoted-credential-assignment", "env-credential-assignment", "url-credentials",
-               "curl-user-password", "basic-auth-header", "bcrypt-hash", "apr1-hash", "htpasswd-line"]
+               "curl-user-password", "basic-auth-header", "bcrypt-hash", "apr1-hash", "htpasswd-line",
+               "generic-api-key", "curl-auth-user"]
 paths = [
   '''(?:^|/)(?:tests?|__tests__|spec|e2e|fixtures?|testdata)/''',
   '''(?:^|/)(?:test_[^/]*|[^/]*_test\.[a-z]+|[^/]*\.(?:test|spec)\.[jt]sx?|conftest\.py)$''',
@@ -57,10 +58,14 @@ paths = [
 # ("paste-the-key-here"), plain numbers, HTTP header names.
 [[allowlists]]
 description = "placeholder-shaped values, for the plain-password rules only"
-targetRules = ["quoted-credential-assignment", "env-credential-assignment", "url-credentials", "curl-user-password"]
+targetRules = ["quoted-credential-assignment", "env-credential-assignment", "url-credentials", "curl-user-password",
+               "generic-api-key", "curl-auth-user"]
 regexTarget = "secret"
 regexes = [
-  '''^[<{%$\[]*[A-Z]+(?:_[A-Z0-9]+)*[>}%\]]*$''',   # NAME_LIKE_THIS (a random A-Z0-9 string has no underscores)
+  '''^[<{%$\[]*[A-Z]+(?:[_-][A-Z0-9]+)*[>}%\]]*$''',   # NAME_LIKE_THIS / PASTE-THE-PASSWORD-HERE (random A-Z0-9 has no separators)
+  '''(?:\.\.\.|\x{2026})''',                       # elided examples: sk-ant-api03-...
+  '''^[a-z]+(?:_[a-z0-9]+)+$''',                   # snake_case identifiers: employer_401k_rate
+  '''^(?:string|number|boolean|any|unknown|undefined|null)\b''',  # TypeScript types: KEY: string;
   '''^[a-z]+(?:[-_][a-z]+)+$''',
   '''^[\d_,.]+$''',
   '''^[Xx]-[A-Za-z-]+$''',
@@ -190,7 +195,7 @@ regexes = [
 [[rules]]
 id = "env-credential-assignment"
 description = "PASSWORD/SECRET/TOKEN=literal in env files, shell and Dockerfiles"
-regex = '''(?m)^\s*(?:export\s+|ENV\s+|ARG\s+|-\s+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CREDENTIALS?)[A-Z0-9_]{0,20}\s*[=:]\s*([^\s'"$#{}<>`][^\s'"#`]{5,200})\s*$'''
+regex = '''(?m)^\s*(?:export\s+|ENV\s+|ARG\s+|-\s+)?[A-Z0-9_]{0,40}(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CREDENTIALS?)[A-Z0-9_]{0,20}[ \t]*[=:][ \t]*([^\s'"$#{}<>`][^\s'"#`]{5,200})[ \t]*$'''
 secretGroup = 1
 keywords = ["password", "passwd", "passphrase", "secret", "token", "key", "credential"]
 [[rules.allowlists]]
