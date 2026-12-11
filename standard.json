@@ -30,8 +30,8 @@
     "path": ".github/workflows/security.yml",
     "uses": "MCheli/.github/.github/workflows/security.yml@main",
     "template": "templates/security-caller.yml",
-    "required_checks": ["security / secrets", "security / deps", "security / sast"],
-    "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its three checks are required. notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
+    "required_checks": ["security / secrets", "security / deps", "security / sast", "security / majors"],
+    "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its four checks are required. notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
   },
   "copilot_code_review": {
     "allowed_repos": ["RigReady"],
@@ -57,7 +57,7 @@
     "mcp-oauth": {"profile": "standard", "required_checks": ["test (3.11)", "test (3.12)", "test (3.13)"]},
     "notes": {"profile": "exempt-autocommit", "required_checks": [], "security_workflow": false, "note": "ai-context-autocommit on the server pushes unsigned commits to main every 15 minutes; no workflow in the repo (scanned weekly from MCheli/.github security-notes.yml)"},
     "PersonalWebsite": {"profile": "standard", "required_checks": ["test", "tour", "build-frontend", "build-api"]},
-    "RigReady": {"profile": "settings-only", "required_checks": [], "security_checks_ruleset": "protect-default-branch", "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks); the script only adds the three security checks to protect-default-branch's required checks and never removes anything there"},
+    "RigReady": {"profile": "settings-only", "required_checks": [], "security_checks_ruleset": "protect-default-branch", "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks); the script only adds the security checks to protect-default-branch's required checks and never removes anything there"},
     "server-site": {"profile": "standard", "required_checks": ["site", "docker"]},
     "session-dispatch": {"profile": "standard", "required_checks": ["test", "docker"]},
     "tallied": {"profile": "standard", "required_checks": ["Test", "Migrate an empty database", "Build & Push Docker Image"]},
