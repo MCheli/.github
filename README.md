@@ -23,6 +23,12 @@ one of the repo's languages). Private repos skip those (not available on the pla
 - bypass: repository admins, in pull requests only (an override button on a PR; direct pushes
   to the default branch are refused for everyone)
 
+**D. Security scans** — every repo runs [`.github/workflows/security.yml`](.github/workflows/security.yml)
+from here on every PR (see [Security scans](#security-scans)); its three checks are required.
+
+**E. Copilot code review only on RigReady** (Copilot credits). A `copilot_code_review` rule in
+any other repo's rulesets is drift; `apply` removes just that rule.
+
 **CI images** — images push only from `main`, except deliberate releases from `v*` git tags
 (`tasks`, `cookbook`, `knowledge`) and `server-site`'s `:preview` tag from branch `polish`.
 
@@ -52,6 +58,60 @@ Each line is `ok`, `ok*` (matches, but something the plan doesn't allow is repor
 `BLOCKED`) or `DRIFT` (with what differs; `apply` fixes it).
 
 The daily open-PR review runs `check` and applies the fixes (`apply`) when it finds drift.
+
+## Security scans
+
+Each repo has a small caller, `.github/workflows/security.yml` (copy
+[`templates/security-caller.yml`](templates/security-caller.yml), fill in the weekly cron and the
+repo's published images), that runs the shared reusable workflow
+`MCheli/.github/.github/workflows/security.yml@main`. Callers use `@main` on purpose: this repo
+is Mark's own and protected by `main-standard`, so a change here reaches every repo at once
+instead of needing 23 PRs. This repo runs its own copy (`security-self.yml`), so a PR here tests
+itself.
+
+### What runs on a PR, and what fails it
+
+| check | tool | scans | fails on |
+|---|---|---|---|
+| `security / secrets` | gitleaks 8.30.1 | only the PR's commits (`base..head`; on push, the pushed range) | any secret: gitleaks' default key formats plus plain passwords ([`.gitleaks.toml`](.gitleaks.toml): htpasswd/bcrypt/apr1 hashes, `user:password@` in URLs, `Authorization: Basic`, `curl -u`, `password`/`secret`/`token` = a literal value) |
+| `security / deps` | OSV-Scanner 2.7.1 (+ Trivy 0.76.2) | every lockfile (uv.lock, requirements*.txt, package-lock.json, pnpm-lock.yaml, go.sum, ...), head vs base; base images of a changed Dockerfile | a HIGH/CRITICAL vulnerability (CVSS ≥ 7) the PR **adds**; a new base image with a new fixable HIGH/CRITICAL |
+| `security / sast` | Semgrep CE 1.186.0, `p/default`, `--metrics=off` | `--baseline-commit` = the PR's base | a **new** ERROR-severity finding |
+
+A check never fails for something already on main: old vulnerabilities and old findings are
+reported in the job summary only. Logs and summaries never contain a secret value or the matched
+code. Every tool is a pinned release checked against its sha256; actions are pinned by SHA.
+Public repos also keep GitHub's own secret scanning, push protection and CodeQL.
+
+### False positives
+
+- **gitleaks**: put `gitleaks:allow` in a comment on the line, or add the finding's fingerprint
+  (`commit:file:rule:line`, shown in the job summary) to the repo's `.gitleaksignore`, with a
+  `#` comment above it saying why. Only for genuine false positives: a real secret gets rotated.
+- **Semgrep**: `# nosemgrep: <rule-id>` (or `// nosemgrep: ...`) on the line, with a reason.
+- **OSV**: upgrade the package; if there is no fix and it can't be reached, an `osv-scanner.toml`
+  with `[[IgnoredVulns]] id = "..." reason = "..."` next to the lockfile.
+
+### Weekly full scan
+
+Every caller also runs on a weekly schedule (Saturday morning UTC) and on `workflow_dispatch`
+with `full: true`: gitleaks over the whole history, **TruffleHog 3.100.1 `--results=verified`**
+(which leaked keys still work), every OSV and Semgrep finding, and Trivy over the repo's
+published images. Full mode fails only when gitleaks finds something in the history (not in
+`.gitleaksignore`) or TruffleHog verifies a live secret, so a red weekly run means act now;
+GitHub emails Mark about a failed scheduled run. Everything else is in the run's summary.
+
+The Saturday security sweep reads the results with
+`gh run list -R MCheli/<repo> -w security --event schedule -L 1 --json conclusion,url`, and the
+details with `gh run view <id> -R MCheli/<repo> --log` (job summaries hold the tables).
+`MCheli/notes` has no workflow of its own: the server's autocommit pushes with a plain
+`git push` (no fetch or rebase), so any commit added on GitHub would make every later push fail,
+and a scan hosted in this public repo would put note file names into public logs. The server
+scans the notes vault itself instead, weekly, with the same pinned gitleaks and this repo's
+`.gitleaks.toml` (`scripts/ai-context/notes-secret-scan.sh` in 83rr-poweredge; findings go to
+ntfy as counts and rule names, never values).
+
+Scheduled workflows on a repo with no activity for 60 days are switched off by GitHub; `check`
+doesn't see that, the sweep does (no scheduled run in the last week).
 
 ## Changing the standard
 
