@@ -1,5 +1,6 @@
 # This repo's own security scans. It calls the reusable workflow from the same commit
-# (./ path + standard-ref = this commit), so a PR here tests its own changes to it.
+# (./ path), and the shared config and scripts come from that same commit (job.workflow_sha),
+# so a PR here tests its own changes to them.
 name: security-self
 
 on:
@@ -24,7 +25,6 @@ jobs:
     uses: ./.github/workflows/security.yml
     with:
       full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      standard-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
   # Unit tests for the helper scripts this repo ships (scripts/check-majors.py), registry mocked.
   scripts-tests:

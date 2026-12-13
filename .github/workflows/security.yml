@@ -30,7 +30,7 @@ on:
         type: string
         default: ""
       standard-ref:
-        description: "Ref of MCheli/.github to take the config and helper scripts from"
+        description: "Ignored (kept so existing callers don't break). The config and helper scripts now always come from the commit this workflow file was called at (job.workflow_sha)."
         type: string
         default: main
 
@@ -62,7 +62,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MCheli/.github
-          ref: ${{ inputs.standard-ref }}
+          # The commit of this workflow file itself (callers' @main, or the PR head in
+          # security-self), never a caller-chosen ref: see README "Security scans".
+          ref: ${{ job.workflow_sha }}
           path: .mcheli-standard
           persist-credentials: false
       - name: Move the shared config out of the work tree
@@ -146,7 +148,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MCheli/.github
-          ref: ${{ inputs.standard-ref }}
+          # The commit of this workflow file itself (callers' @main, or the PR head in
+          # security-self), never a caller-chosen ref: see README "Security scans".
+          ref: ${{ job.workflow_sha }}
           path: .mcheli-standard
           persist-credentials: false
       - name: Move the shared config out of the work tree
@@ -289,7 +293,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MCheli/.github
-          ref: ${{ inputs.standard-ref }}
+          # The commit of this workflow file itself (callers' @main, or the PR head in
+          # security-self), never a caller-chosen ref: see README "Security scans".
+          ref: ${{ job.workflow_sha }}
           path: .mcheli-standard
           persist-credentials: false
       - name: Move the shared config out of the work tree
@@ -353,7 +359,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MCheli/.github
-          ref: ${{ inputs.standard-ref }}
+          # The commit of this workflow file itself (callers' @main, or the PR head in
+          # security-self), never a caller-chosen ref: see README "Security scans".
+          ref: ${{ job.workflow_sha }}
           path: .mcheli-standard
           persist-credentials: false
       - name: Move the shared config out of the work tree

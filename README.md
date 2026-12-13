@@ -131,6 +131,11 @@ doesn't see that, the sweep does (no scheduled run in the last week).
 
 - Only a PR's newer run cancels its older one; runs on main (push, weekly, manual) never cancel
   each other, so every pushed range and every full scan completes.
+- Each job also checks out this repo for the shared config and helper scripts, always at the
+  commit the workflow file itself was called at (`job.workflow_sha`): `@main` for callers, the
+  PR's own commit for `security-self.yml`. It never takes a ref from a caller's input, because
+  running code from a caller-chosen ref in a default-branch run (push, weekly) is what CodeQL's
+  `actions/cache-poisoning` query flags. The old `standard-ref` input is still accepted but ignored.
 - The reusable workflow has no `permissions` block: its jobs get what the caller grants
   (`contents: read`, plus `packages: read` in repos that publish ghcr.io images, which full mode
   needs to scan private images).
