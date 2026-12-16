@@ -135,6 +135,13 @@ doesn't see that, the sweep does (no scheduled run in the last week).
 - PR jobs run on GitHub's 1-vCPU `ubuntu-slim` runner, which is billed at a third of a standard
   Linux runner ($0.002 vs $0.006 a minute against included minutes) and is plenty for jobs that
   take 10-40 seconds. Full scans stay on `ubuntu-24.04`, because slim stops a job at 15 minutes.
+- Private repos run on the self-hosted runners on the R630 instead (free, no included minutes
+  used): their caller adds `runner: r630` under `with:`, and every job then runs on that label.
+  The runners are Actions Runner Controller scale sets in homelab-k8s, one per private repo,
+  registered only to private repos. They use the minimal `actions-runner` image, so each job
+  first adds `python3-venv` when it's missing (GitHub's runners skip that step). Public repos
+  leave `runner` out: GitHub's runners are free for them, and a public repo must never get a
+  self-hosted runner (anyone's PR could run code on the server). Since 2026-12-16.
 - Only a PR's newer run cancels its older one; weekly and manual runs never cancel each other,
   so every full scan completes.
 - Each job also checks out this repo for the shared config and helper scripts, always at the

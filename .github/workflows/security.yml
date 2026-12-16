@@ -17,7 +17,8 @@
 # Full mode (weekly + manual) scans the whole history / every finding, adds TruffleHog
 # (verified secrets only) and scans the published images with Trivy.
 # Runs on pull requests, weekly and manually; a push to main skips every job (the PR that made it
-# already ran the same scan). PR runs use the ubuntu-slim runner, full runs ubuntu-24.04.
+# already ran the same scan). PR runs use the ubuntu-slim runner, full runs ubuntu-24.04;
+# a caller can pass runner: r630 to use the self-hosted runners on the server instead (free).
 name: security
 
 on:
@@ -29,6 +30,10 @@ on:
         default: false
       images:
         description: "Published images to scan in full mode, one per line (e.g. ghcr.io/mcheli/tasks:latest)"
+        type: string
+        default: ""
+      runner:
+        description: "Runner label to run every job on, e.g. r630 for the self-hosted runners on Mark's server (private repos only). Empty = GitHub's runners (ubuntu-slim for PRs, ubuntu-24.04 for full scans)."
         type: string
         default: ""
       standard-ref:
@@ -61,9 +66,17 @@ jobs:
     # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
     # costs a third of a standard runner against private repos' included minutes. Full scans
     # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
-    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 20
     steps:
+      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
+      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
+      - name: Tools for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -154,9 +167,17 @@ jobs:
     # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
     # costs a third of a standard runner against private repos' included minutes. Full scans
     # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
-    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 25
     steps:
+      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
+      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
+      - name: Tools for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -306,9 +327,17 @@ jobs:
     # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
     # costs a third of a standard runner against private repos' included minutes. Full scans
     # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
-    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 30
     steps:
+      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
+      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
+      - name: Tools for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -379,9 +408,17 @@ jobs:
     # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
     # costs a third of a standard runner against private repos' included minutes. Full scans
     # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
-    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 5
     steps:
+      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
+      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
+      - name: Tools for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
