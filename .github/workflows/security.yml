@@ -69,14 +69,15 @@ jobs:
     runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 20
     steps:
-      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
-      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
-      - name: Tools for self-hosted runners
+      # Self-hosted runners use the minimal actions-runner image, whose python3 has no venv
+      # (Semgrep installs into one). setup-python puts a full Python first on PATH from GitHub's
+      # own builds, so no apt mirror is involved (apt failed mid-mirror-sync on 2026-12-16).
+      # GitHub's runners skip this step.
+      - name: Python for self-hosted runners
         if: runner.environment == 'self-hosted'
-        run: |
-          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -170,14 +171,15 @@ jobs:
     runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 25
     steps:
-      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
-      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
-      - name: Tools for self-hosted runners
+      # Self-hosted runners use the minimal actions-runner image, whose python3 has no venv
+      # (Semgrep installs into one). setup-python puts a full Python first on PATH from GitHub's
+      # own builds, so no apt mirror is involved (apt failed mid-mirror-sync on 2026-12-16).
+      # GitHub's runners skip this step.
+      - name: Python for self-hosted runners
         if: runner.environment == 'self-hosted'
-        run: |
-          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -330,14 +332,15 @@ jobs:
     runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 30
     steps:
-      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
-      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
-      - name: Tools for self-hosted runners
+      # Self-hosted runners use the minimal actions-runner image, whose python3 has no venv
+      # (Semgrep installs into one). setup-python puts a full Python first on PATH from GitHub's
+      # own builds, so no apt mirror is involved (apt failed mid-mirror-sync on 2026-12-16).
+      # GitHub's runners skip this step.
+      - name: Python for self-hosted runners
         if: runner.environment == 'self-hosted'
-        run: |
-          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -411,14 +414,15 @@ jobs:
     runs-on: ${{ inputs.runner != '' && inputs.runner || (inputs.full && 'ubuntu-24.04' || 'ubuntu-slim') }}
     timeout-minutes: 5
     steps:
-      # Self-hosted runners use the minimal actions-runner image: python3 is there, but not venv
-      # (Semgrep installs into one). Add what's missing; GitHub's runners skip this step.
-      - name: Tools for self-hosted runners
+      # Self-hosted runners use the minimal actions-runner image, whose python3 has no venv
+      # (Semgrep installs into one). setup-python puts a full Python first on PATH from GitHub's
+      # own builds, so no apt mirror is involved (apt failed mid-mirror-sync on 2026-12-16).
+      # GitHub's runners skip this step.
+      - name: Python for self-hosted runners
         if: runner.environment == 'self-hosted'
-        run: |
-          python3 -c 'import venv, ensurepip' 2>/dev/null && exit 0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3 python3-venv python3-pip >/dev/null
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
