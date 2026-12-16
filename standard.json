@@ -33,6 +33,10 @@
     "required_checks": ["security / secrets", "security / deps", "security / sast"],
     "note": "Every repo with profile standard (and RigReady) has the caller workflow on its default branch, and its three blocking checks are required (security / majors is report-only and never required). notes has no caller: it is scanned from MCheli/.github (security-notes.yml)."
   },
+  "fork_pr_approval": {
+    "approval_policy": "all_external_contributors",
+    "note": "Public repos only (2026-12-16, Mark: outside contributors' runs need his approval; their code must never run on his server unapproved). Every workflow run from an outside contributor's fork pull request waits for Mark to press Approve, because public repos run CI on the self-hosted r630-public runners. Private repos have no outside forks."
+  },
   "copilot_code_review": {
     "allowed_repos": ["RigReady"],
     "note": "Copilot code review only on RigReady (credits). Any copilot_code_review rule in any other repo's rulesets is drift; apply removes just that rule. RigReady must keep its rule (check only)."
