@@ -16,6 +16,9 @@ What it manages, per repo (see standard.json):
      (in main-standard, or for RigReady added to its own protect-default-branch ruleset)
   E) Copilot code review only in the repos standard.json allows (RigReady): a
      copilot_code_review rule in any other repo's rulesets is removed (just that rule)
+  F) public repos: a workflow run from any outside contributor's fork pull request
+     waits for approval (Actions fork PR contributor approval policy), because public
+     repos run CI on the self-hosted r630-public runners
 
 Rulesets: the only rulesets it ever deletes are the old ones named in
 "replaces_rulesets" (protect-default-branch), and only after main-standard exists and
@@ -239,6 +242,23 @@ def do_security(std, repo, meta, rep, apply):
             rep.drift.append("codeql default setup not configured")
 
 
+def do_fork_approval(std, repo, meta, rep, apply):
+    """F) Public repos: every outside contributor's fork PR run waits for approval."""
+    if meta.get("private"):
+        return
+    o = std["owner"]
+    want = std["fork_pr_approval"]["approval_policy"]
+    path = f"repos/{o}/{repo}/actions/permissions/fork-pr-contributor-approval"
+    have = (gh("GET", path) or {}).get("approval_policy")
+    if have == want:
+        return
+    if apply:
+        gh("PUT", path, {"approval_policy": want})
+        rep.fixed.append(f"fork PR approval {have} -> {want}")
+    else:
+        rep.drift.append(f"fork PR approval {have} (want {want})")
+
+
 SUPPORTED = {"C", "C++", "C#", "Go", "Java", "Kotlin", "JavaScript", "TypeScript", "Python", "Ruby", "Swift", "Rust", "Vue"}
 
 
@@ -401,7 +421,7 @@ def run(std, repo, cfg, apply):
     if meta.get("archived") or meta.get("fork"):
         rep.info.append("archived or fork: skipped")
         return rep
-    for step in (do_settings, do_security):
+    for step in (do_settings, do_security, do_fork_approval):
         try:
             step(std, repo, meta, rep, apply)
         except ApiError as e:
