@@ -52,6 +52,7 @@
     "daily-report": {"profile": "standard", "required_checks": ["test", "build"]},
     "dotfiles": {"profile": "standard", "required_checks": []},
     "energy-monitor": {"profile": "standard", "required_checks": ["test", "build-image"]},
+    "games-portal": {"profile": "standard", "required_checks": ["backend", "docker", "frontend"]},
     "homelab-k8s": {"profile": "standard", "required_checks": []},
     "house-transcriber": {"profile": "standard", "required_checks": ["test", "build"]},
     "imessage-mcp": {"profile": "standard", "required_checks": ["test", "docker"]},
