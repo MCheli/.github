@@ -6,6 +6,7 @@
 #       uses: MCheli/.github/.github/workflows/security.yml@main
 #       with:
 #         full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+#         runner: ${{ github.event.pull_request.head.repo.fork == true && 'ubuntu-slim' || 'r630' }}
 #
 # Check names (secrets, deps and sast are required in every standard repo's ruleset):
 #   security / secrets   gitleaks over the commits the PR adds
@@ -33,7 +34,7 @@ on:
         type: string
         default: ""
       runner:
-        description: "Runner label to run every job on, e.g. r630 for the self-hosted runners on Mark's server (private repos only). Empty = GitHub's runners (ubuntu-slim for PRs, ubuntu-24.04 for full scans)."
+        description: "Runner label to run every job on, e.g. r630 for the self-hosted runners on Mark's server. Public repos pass r630 except for fork pull requests (see the example above), so an outside contributor's code never runs on the server. Empty = GitHub's runners (ubuntu-slim for PRs, ubuntu-24.04 for full scans)."
         type: string
         default: ""
       standard-ref:
