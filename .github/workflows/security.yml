@@ -8,7 +8,7 @@
 #         full: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 #
 # Check names (secrets, deps and sast are required in every standard repo's ruleset):
-#   security / secrets   gitleaks over the commits the PR or push adds
+#   security / secrets   gitleaks over the commits the PR adds
 #   security / deps      OSV-Scanner over the lockfiles; fails only on HIGH/CRITICAL the change adds
 #   security / sast      Semgrep CE (p/default); fails only on new ERROR findings
 #   security / majors    scripts/check-majors.py; report only, never fails and isn't required: a PR
@@ -16,6 +16,8 @@
 #                        annotations and a job summary (push/weekly/manual: summary of every one)
 # Full mode (weekly + manual) scans the whole history / every finding, adds TruffleHog
 # (verified secrets only) and scans the published images with Trivy.
+# Runs on pull requests, weekly and manually; a push to main skips every job (the PR that made it
+# already ran the same scan). PR runs use the ubuntu-slim runner, full runs ubuntu-24.04.
 name: security
 
 on:
@@ -52,7 +54,14 @@ env:
 jobs:
   secrets:
     name: secrets
-    runs-on: ubuntu-24.04
+    # Not on push to main: every change reaches main through a PR that already ran this exact
+    # scan (squash merge, direct pushes blocked by the ruleset), so a push run only repeated it and
+    # cost private repos minutes. The weekly full scan still covers main.
+    if: github.event_name != 'push'
+    # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
+    # costs a third of a standard runner against private repos' included minutes. Full scans
+    # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
+    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +147,14 @@ jobs:
 
   deps:
     name: deps
-    runs-on: ubuntu-24.04
+    # Not on push to main: every change reaches main through a PR that already ran this exact
+    # scan (squash merge, direct pushes blocked by the ruleset), so a push run only repeated it and
+    # cost private repos minutes. The weekly full scan still covers main.
+    if: github.event_name != 'push'
+    # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
+    # costs a third of a standard runner against private repos' included minutes. Full scans
+    # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
+    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -283,7 +299,14 @@ jobs:
 
   sast:
     name: sast
-    runs-on: ubuntu-24.04
+    # Not on push to main: every change reaches main through a PR that already ran this exact
+    # scan (squash merge, direct pushes blocked by the ruleset), so a push run only repeated it and
+    # cost private repos minutes. The weekly full scan still covers main.
+    if: github.event_name != 'push'
+    # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
+    # costs a third of a standard runner against private repos' included minutes. Full scans
+    # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
+    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,7 +372,14 @@ jobs:
 
   majors:
     name: majors
-    runs-on: ubuntu-24.04
+    # Not on push to main: every change reaches main through a PR that already ran this exact
+    # scan (squash merge, direct pushes blocked by the ruleset), so a push run only repeated it and
+    # cost private repos minutes. The weekly full scan still covers main.
+    if: github.event_name != 'push'
+    # PR runs are short (under a minute) and go on GitHub's 1-vCPU ubuntu-slim runner, which
+    # costs a third of a standard runner against private repos' included minutes. Full scans
+    # (weekly, manual) keep the standard runner: they can run past slim's 15-minute job limit.
+    runs-on: ${{ inputs.full && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

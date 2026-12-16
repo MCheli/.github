@@ -74,7 +74,7 @@ itself.
 
 | check | tool | scans | fails on |
 |---|---|---|---|
-| `security / secrets` | gitleaks 8.30.1 | only the PR's commits (`base..head`; on push, the pushed range) | any secret: gitleaks' default key formats plus plain passwords ([`.gitleaks.toml`](.gitleaks.toml): htpasswd/bcrypt/apr1 hashes, `user:password@` in URLs, `Authorization: Basic`, `curl -u`, `password`/`secret`/`token` = a literal value) |
+| `security / secrets` | gitleaks 8.30.1 | only the PR's commits (`base..head`) | any secret: gitleaks' default key formats plus plain passwords ([`.gitleaks.toml`](.gitleaks.toml): htpasswd/bcrypt/apr1 hashes, `user:password@` in URLs, `Authorization: Basic`, `curl -u`, `password`/`secret`/`token` = a literal value) |
 | `security / deps` | OSV-Scanner 2.7.1 (+ Trivy 0.76.2) | every lockfile (uv.lock, requirements*.txt, package-lock.json, pnpm-lock.yaml, go.sum, ...), head vs base; base images of a changed Dockerfile | a HIGH/CRITICAL vulnerability (CVSS ≥ 7) the PR **adds**; a new base image with a new fixable HIGH/CRITICAL |
 | `security / sast` | Semgrep CE 1.186.0, `p/default`, `--metrics=off` | `--baseline-commit` = the PR's base | a **new** ERROR-severity finding |
 | `security / majors` | [`scripts/check-majors.py`](scripts/check-majors.py) (stdlib Python, npm and PyPI registries) | direct dependencies in every `package.json` and `pyproject.toml`, head vs base | **never fails, not required (report only).** A dependency the PR **adds** (or a manifest it adds) at a range that excludes the latest major (`^3.17.0` when nuxt is 4.x; 0.x counts as its own major) gets a `::warning` annotation and a row in the job summary |
@@ -85,7 +85,7 @@ reported in the job summary only. `majors` is report-only on every event (`check
 any ruleset's required checks. Mark doesn't want more failing checks; the real fix is upstream,
 agents looking a version up at the source (`pnpm view <pkg> version`, PyPI, the framework's docs)
 instead of writing one from memory. Registry or network errors and ranges it can't parse
-(`workspace:`, `file:`, git, ...) are skipped with a warning; on push and in the weekly run it
+(`workspace:`, `file:`, git, ...) are skipped with a warning; in the weekly run it
 lists every dependency behind a major in the summary. Run it locally with
 `python3 scripts/check-majors.py report` (or `pr --base origin/main`) from a repo's root. Logs and summaries never contain a secret value or the matched
 code. Every tool is a pinned release checked against its sha256; actions are pinned by SHA.
@@ -129,8 +129,14 @@ doesn't see that, the sweep does (no scheduled run in the last week).
 
 ### Runs, permissions and cost
 
-- Only a PR's newer run cancels its older one; runs on main (push, weekly, manual) never cancel
-  each other, so every pushed range and every full scan completes.
+- Pull requests, the weekly full scan and manual runs scan; a push to `main` starts the caller's
+  workflow but every job is skipped (0 minutes), because the PR that made the push already ran the
+  same scan (squash merge, direct pushes refused by the ruleset). Since 2026-12-16.
+- PR jobs run on GitHub's 1-vCPU `ubuntu-slim` runner, which is billed at a third of a standard
+  Linux runner ($0.002 vs $0.006 a minute against included minutes) and is plenty for jobs that
+  take 10-40 seconds. Full scans stay on `ubuntu-24.04`, because slim stops a job at 15 minutes.
+- Only a PR's newer run cancels its older one; weekly and manual runs never cancel each other,
+  so every full scan completes.
 - Each job also checks out this repo for the shared config and helper scripts, always at the
   commit the workflow file itself was called at (`job.workflow_sha`): `@main` for callers, the
   PR's own commit for `security-self.yml`. It never takes a ref from a caller's input, because
@@ -139,11 +145,13 @@ doesn't see that, the sweep does (no scheduled run in the last week).
 - The reusable workflow has no `permissions` block: its jobs get what the caller grants
   (`contents: read`, plus `packages: read` in repos that publish ghcr.io images, which full mode
   needs to scan private images).
-- Each run bills about 4 minutes (four jobs of well under a minute each; three are required checks) on private repos;
-  public repos are free. With ~125 PRs a month across the 6 private repos (mostly homelab-k8s),
-  that is roughly 1.1-1.6k minutes a month, plus ~100 for the weekly scans, inside GitHub Pro's
-  3,000 included minutes together with the repos' existing CI. `gh api /users/MCheli/settings/billing/actions`
-  (needs the `user` scope) shows the month's use.
+- GitHub bills every job rounded up to a whole minute, so each PR run costs four short jobs'
+  worth on private repos; public repos are free. In December 2026 the account hit 90% of GitHub
+  Pro's 3,000 included minutes by the 16th: about 1,870 billed minutes in the six private repos,
+  of which only about 690 were real run time, and about half of the security minutes were the
+  push-to-main repeats. The two changes above cut a private repo's security cost per PR from
+  about 8 standard minutes (PR + push) to about 4 slim minutes, the same as 1.3 standard ones.
+  `gh api /users/MCheli/settings/billing/usage` (needs the `user` scope) shows the month's use.
 
 ### Copilot code review
 
