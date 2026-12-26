@@ -38,6 +38,17 @@ regexes = [
 description = "published sample values"
 stopwords = ["dGhlIHNhbXBsZSBub25jZQ=="]
 
+# Public advisory IDs (GHSA-xxxx-xxxx-xxxx, CVE-2026-12345) that notes and changelogs quote:
+# gitleaks' generic-api-key took a GHSA ID after "security fixes:" for a key (notes vault,
+# 2026-12-26). Only a value that is exactly an advisory ID is skipped.
+[[allowlists]]
+description = "public advisory IDs"
+regexTarget = "secret"
+regexes = [
+  '''^GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}$''',
+  '''^CVE-\d{4}-\d{4,7}$''',
+]
+
 # The plain-password rules below and gitleaks' entropy-based generic-api-key / curl-auth-user
 # (not the key-format rules, which still run everywhere) skip test code and example env files: fixtures and placeholders, not
 # credentials. A real key format in a test file is still caught by the default rules.
