@@ -63,6 +63,7 @@
     "mcp-oauth": {"profile": "standard", "required_checks": ["test (3.11)", "test (3.12)", "test (3.13)"]},
     "notes": {"profile": "exempt-autocommit", "required_checks": [], "security_workflow": false, "note": "ai-context-autocommit on the server pushes unsigned commits to main every 15 minutes; no workflow in the repo (scanned weekly from MCheli/.github security-notes.yml)"},
     "PersonalWebsite": {"profile": "standard", "required_checks": ["test", "tour", "build-frontend", "build-api"]},
+    "raid-ready": {"profile": "standard", "required_checks": [], "note": "private Windows app; its CI job (check) needs a billed GitHub Windows runner, so it reports but is not required"},
     "RigReady": {"profile": "settings-only", "required_checks": [], "security_checks_ruleset": "protect-default-branch", "note": "keeps its own protect-default-branch and protect-release-tags rulesets (stricter: Copilot review, thread resolution, its own required checks); the script only adds the security checks to protect-default-branch's required checks and never removes anything there"},
     "server-site": {"profile": "standard", "required_checks": ["site", "docker"]},
     "session-dispatch": {"profile": "standard", "required_checks": ["test", "docker"]},
